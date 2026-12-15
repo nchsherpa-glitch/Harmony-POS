@@ -34,3 +34,33 @@ describe('api', () => {
     await expect(makeApi(fakeClient([])).createStore('Shop')).rejects.toThrow(/already exists/)
   })
 })
+
+describe('menu api', () => {
+  it('reads the menu with explicit columns only, filtered by store', async () => {
+    const log: string[] = []
+    const menu = await makeApi(fakeClient(log)).getMenu('store-1')
+    const selects = log.filter((l) => l.startsWith('select:'))
+    expect(selects.length).toBe(7)
+    expect(selects.join()).not.toMatch(/\*/)
+    expect(menu.items).toEqual([])
+  })
+  it('sends meal steps and extras to save_item', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: 'id1', error: null }) } }
+    await makeApi(db).saveItem('s1', {
+      id: null, category_id: 'c1', name: ' Burger Meal ', kind: 'meal', price_ore: 9900, active: true, sort: 1,
+      group_ids: [], slots: [{ name: 'Drink', options: [{ item_id: 'coke', price_ore: 500 }] }],
+    })
+    expect(calls[0][0]).toBe('save_item')
+    expect(calls[0][1]).toMatchObject({ p_store: 's1', p_id: null, p_kind: 'meal', p_price_ore: 9900, p_name: 'Burger Meal',
+      p_slots: [{ name: 'Drink', options: [{ item_id: 'coke', price_ore: 500 }] }] })
+  })
+  it('sends no meal steps for a normal item', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: 'id1', error: null }) } }
+    await makeApi(db).saveItem('s1', { id: 'x', category_id: 'c1', name: 'Fries', kind: 'item', price_ore: 3000, active: true, sort: 1,
+      group_ids: ['g1'], slots: [{ name: 'ignored', options: [] }] })
+    expect(calls[0][1].p_slots).toBeNull()
+    expect(calls[0][1].p_groups).toEqual(['g1'])
+  })
+})

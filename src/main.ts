@@ -4,7 +4,7 @@ import { esc, mount } from './ui'
 import { signInScreen } from './screens/signin'
 import { createStoreScreen } from './screens/createStore'
 import { pinScreen } from './screens/pin'
-import { staffScreen } from './screens/staff'
+import { backOffice } from './screens/backoffice'
 
 let api: Api
 let membership: Membership | null = null
@@ -45,7 +45,7 @@ export async function afterSignIn() {
 export function goToPin() {
   if (!membership) return
   const m = membership
-  pinScreen(api, m, { manageStaff: (who) => staffScreen(api, m, who, goToPin) })
+  pinScreen(api, m, { manageStaff: (who) => backOffice(api, m, who, goToPin) })
 }
 
 async function start() {

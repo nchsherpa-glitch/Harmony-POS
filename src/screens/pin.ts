@@ -113,7 +113,7 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav) {
           <span class="role-tag">${esc(r.member_role)}</span>
         </div>
         <div class="space"></div>
-        ${showManage ? `<button class="secondary" style="width:100%" id="manage">Manage staff</button>
+        ${showManage ? `<button class="secondary" style="width:100%" id="manage">Back office (staff &amp; menu)</button>
           ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff changes will be refused. Sign in with an owner or manager account to change staff.</p>'}` : ''}
         <button class="primary" id="done">Done — next person</button>
       </div>`)

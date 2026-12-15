@@ -3,8 +3,8 @@ export function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
 
-export function mount(html: string): HTMLElement {
-  const app = document.getElementById('app')!
+export function mount(html: string, target = 'app'): HTMLElement {
+  const app = document.getElementById(target) ?? document.getElementById('app')!
   app.innerHTML = html
   return app
 }

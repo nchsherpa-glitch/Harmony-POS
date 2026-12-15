@@ -1,8 +1,10 @@
 import type { Api, Membership, PinResult, Staff } from '../api'
 import { isValidPin, staffPayload } from '../logic'
-import { busy, esc, mount, showMessage } from '../ui'
+import { busy, esc, mount as mountApp, showMessage } from '../ui'
 
-export async function staffScreen(api: Api, m: Membership, who: PinResult | null, back: () => void) {
+const mount = (html: string) => mountApp(html, 'office')
+
+export async function staffScreen(api: Api, m: Membership, who: PinResult | null) {
   const isOwnerAccount = m.role === 'owner'
   let staff: Staff[] = []
 
@@ -41,8 +43,6 @@ export async function staffScreen(api: Api, m: Membership, who: PinResult | null
           </tbody>
         </table>` : '<p class="hint">No staff yet.</p>'}
         <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
-        <div class="space"></div>
-        <button class="link" id="back">← Back to the PIN screen</button>
       </div>
       ${isOwnerAccount ? `
       <div class="space"></div>
@@ -60,7 +60,6 @@ export async function staffScreen(api: Api, m: Membership, who: PinResult | null
     root.querySelector('#add')!.addEventListener('click', () => edit(null))
     root.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => edit(staff.find((s) => s.id === b.dataset.edit)!)))
-    root.querySelector('#back')!.addEventListener('click', back)
     const member = root.querySelector<HTMLFormElement>('#member')
     member?.addEventListener('submit', (ev) => {
       ev.preventDefault()
