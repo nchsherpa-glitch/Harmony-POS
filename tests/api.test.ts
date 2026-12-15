@@ -75,7 +75,7 @@ describe('selling api', () => {
     const calls: any[] = []
     const db: any = { rpc: (fn: string, a: any) => { calls.push([fn, a]); return Promise.resolve({ data: { sale_id: 's', order_no: 1, total_ore: 100, vat_ore: 20 }, error: null }) } }
     const r = await makeApi(db).createSale('tok', 'eat_in', [{ item_id: 'x', qty: 1 }])
-    expect(calls[0]).toEqual(['create_sale', { p_token: 'tok', p_dine: 'eat_in', p_lines: [{ item_id: 'x', qty: 1 }] }])
+    expect(calls[0]).toEqual(['create_sale', { p_token: 'tok', p_dine: 'eat_in', p_lines: [{ item_id: 'x', qty: 1 }], p_discounts: [] }])
     expect(r.order_no).toBe(1)
   })
 })
@@ -226,5 +226,48 @@ describe('codes that are taken', () => {
     await expect(answer('taken').setOwnCode('tok', '222222')).rejects.toThrow('That code is already taken.')
     await expect(answer('paused').setOwnCode('tok', '222222')).rejects.toThrow(/Too many wrong codes/)
     await expect(answer('ok').setOwnCode('tok', '555555')).resolves.toBeUndefined()
+  })
+})
+
+describe('discounts api', () => {
+  const rec = (data: unknown = null) => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data, error: null }) } }
+    return { calls, api: makeApi(db) }
+  }
+  it('sends the discounts with the order', async () => {
+    const { calls, api } = rec({ sale_id: 's', order_no: 1, total_ore: 100, vat_ore: 20, discount_ore: 5 })
+    await api.createSale('tok', 'eat_in', [{ item_id: 'i', qty: 1 }], [{ source: 'voucher', code: 'HV-AAAA-BBBB' }])
+    expect(calls[0]).toEqual(['create_sale', { p_token: 'tok', p_dine: 'eat_in', p_lines: [{ item_id: 'i', qty: 1 }],
+      p_discounts: [{ source: 'voucher', code: 'HV-AAAA-BBBB' }] }])
+  })
+  it('sends an empty list when there are no discounts', async () => {
+    const { calls, api } = rec({})
+    await api.createSale('tok', 'takeaway', [])
+    expect(calls[0][1].p_discounts).toEqual([])
+  })
+  it('checks vouchers and asks for approval with the right arguments', async () => {
+    const { calls, api } = rec({ ok: false, reason: 'expired' })
+    expect(await api.checkVoucher('tok', ' hv-aaaa-bbbb ')).toEqual({ ok: false, reason: 'expired' })
+    await api.approveDiscount('tok', 'm1', '282828')
+    expect(calls).toEqual([['check_voucher', { p_token: 'tok', p_code: 'hv-aaaa-bbbb' }],
+      ['approve_discount', { p_token: 'tok', p_manager: 'm1', p_pin: '282828' }]])
+  })
+  it('saves discounts and vouchers through the database functions', async () => {
+    const { calls, api } = rec('id1')
+    await api.saveDiscount('s1', { id: null, name: ' Student ', kind: 'percent', value: 10, applies: 'order', active: true })
+    await api.saveVoucher('s1', { id: null, name: 'Party', kind: 'amount', value: 5000, max_uses: null, valid_until: '2027-01-31', active: true })
+    await api.voucherCode('s1', 'v1')
+    await api.listVouchers('s1')
+    expect(calls.map((c) => c[0])).toEqual(['save_discount', 'save_voucher', 'voucher_code', 'list_vouchers'])
+    expect(calls[0][1]).toEqual({ p_store: 's1', p_id: null, p_name: 'Student', p_kind: 'percent', p_value: 10, p_applies: 'order', p_active: true })
+    expect(calls[1][1]).toEqual({ p_store: 's1', p_id: null, p_name: 'Party', p_kind: 'amount', p_value: 5000, p_max_uses: null,
+      p_valid_until: '2027-01-31', p_active: true })
+  })
+  it('reads discounts with explicit columns', async () => {
+    const log: string[] = []
+    await makeApi(fakeClient(log)).listDiscounts('store-1')
+    expect(log).toContain('from:discounts')
+    expect(log.join()).not.toMatch(/\*/)
   })
 })

@@ -38,3 +38,19 @@ describe('businessDay', () => {
     expect(businessDay(Date.parse('2026-07-01T01:30:00Z'))).toBe('2026-06-30') // 03:30 summer time
   })
 })
+
+describe('refunds of discounted lines', () => {
+  const disc = [{ ...L(1, null, 'item', 'Coke', 3, 2500), discount_ore: 1000 }]
+  it('takes off the line share of the discount, counted on everything refunded so far', () => {
+    const r = refundableLines(disc, [])
+    expect(refundTotal(r, new Map([[1, 1]]))).toBe(2167)
+    const after1 = refundableLines(disc, [{ lines: [{ line_no: 1, qty: 1, discount_ore: 333 }] }])
+    expect(refundTotal(after1, new Map([[1, 1]]))).toBe(2166)
+    const after2 = refundableLines(disc, [{ lines: [{ line_no: 1, qty: 2, discount_ore: 667 }] }])
+    expect(refundTotal(after2, new Map([[1, 1]]))).toBe(2167)
+    expect(refundTotal(r, new Map([[1, 3]]))).toBe(6500)
+  })
+  it('treats old lines without a discount as 0', () => {
+    expect(refundTotal(refundableLines(sale, []), new Map([[1, 1]]))).toBe(7000)
+  })
+})

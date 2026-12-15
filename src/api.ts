@@ -60,17 +60,32 @@ export interface StoreSettings {
 export interface SettingsDraft {
   name: string; address: string; cvr: string; phone: string; header: string; footer: string; tax_rate: number; day_close: string
 }
-export interface CreatedSale { sale_id: string; order_no: number; total_ore: number; vat_ore: number }
+export interface CreatedSale { sale_id: string; order_no: number; total_ore: number; vat_ore: number; discount_ore?: number }
+export type DiscountKind = 'percent' | 'amount'
+export interface Discount { id: string; name: string; kind: DiscountKind; value: number; applies: 'order' | 'item'; active: boolean; sort: number }
+export type DiscountDraft = Omit<Discount, 'id' | 'sort'> & { id: string | null }
+export interface VoucherRow {
+  id: string; name: string; kind: DiscountKind; value: number; max_uses: number | null; uses: number
+  valid_until: string; active: boolean; code_last4: string
+}
+export type VoucherDraft = Omit<VoucherRow, 'id' | 'uses' | 'code_last4'> & { id: string | null }
+export type VoucherCheck =
+  | { ok: true; voucher_id: string; name: string; kind: DiscountKind; value: number }
+  | { ok: false; reason: 'unknown' | 'expired' | 'used_up' | 'off' }
+export type ApprovalResult = { ok: true; approval_id: string } | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
+export interface SaleDiscount { n: number; line_no: number | null; source: 'preset' | 'custom' | 'voucher'; name: string; amount_ore: number }
 export interface SaleLine {
   line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra'
   slot_name: string | null; name: string; qty: number; unit_price_ore: number; line_total_ore: number
+  /** This top-level line's share of the order's discounts (0 or missing = none). */
+  discount_ore?: number
 }
 export interface Payment { method: 'cash' | 'card'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null }
 export interface SaleRecord {
   id: string; order_no: number; business_day: string; dine: 'eat_in' | 'takeaway'; status: string
   kind: 'sale' | 'refund'; refers_to: string | null
   total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
-  lines: SaleLine[]; payments: Payment[]
+  lines: SaleLine[]; payments: Payment[]; discounts: SaleDiscount[]
 }
 
 export interface CardStatus { key_set: boolean; merchant_set: boolean; reader_id: string | null; reader_name: string | null }
@@ -86,7 +101,7 @@ export interface OrderRow {
 }
 export interface RefundInfo {
   sale_id: string; original_sale_id: string; reason: string; approved_by: string
-  lines: { line_no: number; qty: number }[]; created_at: string
+  lines: { line_no: number; qty: number; discount_ore?: number }[]; created_at: string
 }
 export type RefundResult =
   | { ok: true; refund_id: string; order_no: number; total_ore: number }
@@ -104,6 +119,12 @@ export interface PeriodReport {
   staff: { staff_id: string; name: string; sales_count: number; sales_ore: number; refunds_count: number; refunds_ore: number }[]
   items: { name: string; line_type: 'item' | 'meal' | 'choice' | 'extra'; qty: number; amount_ore: number }[]
   cancelled: { count: number; total_ore: number }
+  /** Missing on Z reports made before discounts existed. */
+  discounts?: {
+    count: number; amount_ore: number; refunded_ore: number
+    by_name: { name: string; source: 'preset' | 'custom' | 'voucher'; count: number; amount_ore: number }[]
+    by_staff: { staff_id: string; name: string; count: number; amount_ore: number }[]
+  }
   first: { business_day: string; order_no: number } | null
   last: { business_day: string; order_no: number } | null
 }
@@ -324,8 +345,8 @@ export function makeApi(db: SupabaseClient) {
       const { error } = await db.rpc('z_reprinted', { p_z: zId })
       if (error) throw plain(error)
     },
-    async createSale(token: string, dine: 'eat_in' | 'takeaway', lines: unknown[]): Promise<CreatedSale> {
-      const { data, error } = await db.rpc('create_sale', { p_token: token, p_dine: dine, p_lines: lines })
+    async createSale(token: string, dine: 'eat_in' | 'takeaway', lines: unknown[], discounts: unknown[] = []): Promise<CreatedSale> {
+      const { data, error } = await db.rpc('create_sale', { p_token: token, p_dine: dine, p_lines: lines, p_discounts: discounts })
       if (error) throw plain(error)
       return data as CreatedSale
     },
@@ -339,15 +360,57 @@ export function makeApi(db: SupabaseClient) {
       if (error) throw plain(error)
     },
     async getSale(saleId: string): Promise<SaleRecord> {
-      const [s, l, p] = await Promise.all([
+      const [s, l, p, d] = await Promise.all([
         db.from('sales').select('id, order_no, business_day, kind, refers_to, dine, status, total_ore, vat_rate, vat_ore, created_at, finished_at, staff_id').eq('id', saleId).limit(1),
-        db.from('sale_lines').select('line_no, parent_line_no, line_type, slot_name, name, qty, unit_price_ore, line_total_ore').eq('sale_id', saleId).order('line_no'),
+        db.from('sale_lines').select('line_no, parent_line_no, line_type, slot_name, name, qty, unit_price_ore, line_total_ore, discount_ore').eq('sale_id', saleId).order('line_no'),
         db.from('payments').select('method, amount_ore, tendered_ore, change_ore, external_ref').eq('sale_id', saleId).order('created_at'),
+        db.from('sale_discounts').select('n, line_no, source, name, amount_ore').eq('sale_id', saleId).order('n'),
       ])
-      for (const r of [s, l, p]) if (r.error) throw plain(r.error)
+      for (const r of [s, l, p, d]) if (r.error) throw plain(r.error)
       const sale = (s.data as any[])?.[0]
       if (!sale) throw new Error('Receipt not found.')
-      return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[] }
+      return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[],
+        discounts: (d.data ?? []) as SaleDiscount[] }
+    },
+    // ---------- Discounts and vouchers ----------
+    async listDiscounts(storeId: string): Promise<Discount[]> {
+      const { data, error } = await db.from('discounts').select('id, name, kind, value, applies, active, sort')
+        .eq('store_id', storeId).order('name')
+      if (error) throw plain(error)
+      return (data ?? []) as Discount[]
+    },
+    async saveDiscount(storeId: string, d: DiscountDraft): Promise<string> {
+      const { data, error } = await db.rpc('save_discount', { p_store: storeId, p_id: d.id, p_name: d.name.trim(), p_kind: d.kind,
+        p_value: d.value, p_applies: d.applies, p_active: d.active })
+      if (error) throw plain(error)
+      return data as string
+    },
+    /** A new voucher's code comes back once, here; later only voucherCode shows it. */
+    async saveVoucher(storeId: string, v: VoucherDraft): Promise<{ id: string; code: string | null }> {
+      const { data, error } = await db.rpc('save_voucher', { p_store: storeId, p_id: v.id, p_name: v.name.trim(), p_kind: v.kind,
+        p_value: v.value, p_max_uses: v.max_uses, p_valid_until: v.valid_until, p_active: v.active })
+      if (error) throw plain(error)
+      return data as { id: string; code: string | null }
+    },
+    async voucherCode(storeId: string, voucherId: string): Promise<string> {
+      const { data, error } = await db.rpc('voucher_code', { p_store: storeId, p_voucher: voucherId })
+      if (error) throw plain(error)
+      return data as string
+    },
+    async listVouchers(storeId: string): Promise<VoucherRow[]> {
+      const { data, error } = await db.rpc('list_vouchers', { p_store: storeId })
+      if (error) throw plain(error)
+      return (data ?? []) as VoucherRow[]
+    },
+    async checkVoucher(token: string, code: string): Promise<VoucherCheck> {
+      const { data, error } = await db.rpc('check_voucher', { p_token: token, p_code: code.trim() })
+      if (error) throw plain(error)
+      return data as VoucherCheck
+    },
+    async approveDiscount(token: string, managerId: string, code: string): Promise<ApprovalResult> {
+      const { data, error } = await db.rpc('approve_discount', { p_token: token, p_manager: managerId, p_pin: code })
+      if (error) throw plain(error)
+      return data as ApprovalResult
     },
     // ---------- Orders and refunds ----------
     /** All orders and refunds of one business day (YYYY-MM-DD), newest first. */
