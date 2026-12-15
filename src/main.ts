@@ -1,11 +1,60 @@
 import './style.css'
-import { readConfig } from './config'
+import { createApi, type Api, type Membership } from './api'
+import { esc, mount } from './ui'
+import { signInScreen } from './screens/signin'
+import { createStoreScreen } from './screens/createStore'
+import { pinScreen } from './screens/pin'
 
-const app = document.getElementById('app')!
-try {
-  readConfig(import.meta.env)
-  app.innerHTML = '<div class="card narrow"><h1>Harmony POS</h1><p class="hint">Loading…</p></div>'
-} catch (e) {
-  app.innerHTML = `<div class="card narrow"><h1>Setup needed</h1><div class="msg error"></div></div>`
-  app.querySelector('.msg')!.textContent = (e as Error).message
+let api: Api
+let membership: Membership | null = null
+
+function setBar(html: string) {
+  document.getElementById('bar-right')!.innerHTML = html
 }
+
+async function signOut() {
+  await api.signOut()
+  membership = null
+  setBar('')
+  signInScreen(api, afterSignIn)
+}
+
+export async function afterSignIn() {
+  mount('<div class="card narrow"><p class="hint">Loading your store…</p></div>')
+  try {
+    membership = await api.getMembership()
+  } catch (e) {
+    mount('<div class="card narrow"><h1>Problem</h1><div class="msg error"></div></div>')
+    document.querySelector('.msg')!.textContent = (e as Error).message
+    return
+  }
+  if (!membership) {
+    setBar('<button class="ghost" id="signout">Sign out</button>')
+    document.getElementById('signout')!.onclick = signOut
+    createStoreScreen(api, afterSignIn)
+    return
+  }
+  const email = (await api.currentUserEmail()) ?? ''
+  setBar(`<span>${esc(membership.store_name)} · ${esc(email)} (${esc(membership.role)})</span>
+          <button class="ghost" id="signout">Sign out</button>`)
+  document.getElementById('signout')!.onclick = signOut
+  goToPin()
+}
+
+export function goToPin() {
+  if (membership) pinScreen(api, membership)
+}
+
+async function start() {
+  try {
+    api = createApi()
+  } catch (e) {
+    mount('<div class="card narrow"><h1>Setup needed</h1><div class="msg error"></div></div>')
+    document.querySelector('.msg')!.textContent = (e as Error).message
+    return
+  }
+  if (await api.currentUserEmail()) afterSignIn()
+  else signInScreen(api, afterSignIn)
+}
+
+start()
