@@ -3,7 +3,9 @@
 ## Decision
 The SumUp key and merchant code live in the **Supabase Vault** (`sumup_api_key`, `sumup_merchant_code`), typed in by
 the owner in the dashboard (Integrations → Vault → Secrets). The database talks to SumUp through the `http` extension,
-installed in a schema (`private_net`) the app's roles cannot use; its functions are also revoked from them.
+installed in a schema (`private_net`) the app's roles cannot use. (On Supabase the extension is owned by
+`supabase_admin`, so the extra per-function revoke in the migration has no effect there; the schema lock is what holds.
+Verified live: as `authenticated` and `anon`, calling `private_net.http_get` → "permission denied for schema private_net".)
 No Edge Function, no service_role key, nothing in the app, Git or chat. SumUp's webhook is unsigned, so it is not used:
 the till asks `card_check` every 2 s, and only SumUp's own transaction record (status SUCCESSFUL, exact amount and
 currency) makes an order paid.
