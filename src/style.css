@@ -291,3 +291,9 @@ table.orders tr.faded { color: var(--muted); }
   body.printing-voucher > *:not(#vprint) { display: none !important; }
   body.printing-voucher #vprint { display: block !important; }
 }
+
+/* Camera scanning */
+.scan-btn { margin-top: 6px; width: 100%; }
+.scan-bg { position: fixed; inset: 0; background: rgba(11, 26, 51, .6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 30; }
+.scan { width: min(460px, 100%); }
+.scan video { width: 100%; aspect-ratio: 4 / 3; background: #0b1a33; border-radius: 10px; object-fit: cover; outline: 3px solid var(--lime); }

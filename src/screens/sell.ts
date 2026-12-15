@@ -1,5 +1,6 @@
 import { SessionExpired, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
 import { describeLine, lineUnitOre, toSalePayload, vatFromGross, type BasketChoice, type BasketLine } from '../basket'
+import { scanButton } from '../scanner'
 import { applyDiscounts, discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type BasketDiscount } from '../discount'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
@@ -346,6 +347,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     const go = box.querySelector<HTMLButtonElement>('#vcheck')!
     box.querySelector('#cancel')!.addEventListener('click', closeModal)
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go.click() })
+    scanButton(input, 'HV')
+    input.addEventListener('scanned', () => go.click())
     go.addEventListener('click', async () => {
       const code = input.value.trim()
       if (!code) return showMessage(msg, 'Type the code from the voucher.')
