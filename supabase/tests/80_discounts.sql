@@ -247,3 +247,63 @@ begin
   exception when others then if sqlerrm <> 'undo' then raise; end if;
   end;
 end $$;
+
+-- ===== Task 3: refunds give back what was paid; the report shows discounts =====
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
+do $$
+declare tok text := t.v('d_cash_tok'); r jsonb; sid uuid; rid uuid; rep jsonb; x jsonb;
+begin
+  -- 3 burgers (195 kr) with Student 10 % = 19,50 kr off; paid 175,50 kr.
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('d_burger'), 'qty', 3)),
+    jsonb_build_array(jsonb_build_object('source', 'preset', 'discount_id', t.v('d_student'))));
+  sid := (r->>'sale_id')::uuid;
+  if (r->>'total_ore')::int <> 17550 then raise exception 'sale wrong %', r; end if;
+  perform public.pay_cash(tok, sid, 17550);
+  -- Refund 1 burger: 65 kr less its third of the discount (6,50 kr).
+  r := public.create_refund(tok, sid, '[{"line_no":1,"qty":1}]', 'Dropped it', 'cash', t.v('d_mgr')::uuid, '282828');
+  rid := (r->>'refund_id')::uuid;
+  if (r->>'total_ore')::int <> 5850 then raise exception 'first refund wrong %', r; end if;
+  if (select discount_ore from public.sale_lines where sale_id = rid and line_no = 1) <> 650 then raise exception 'refund line discount wrong'; end if;
+  if (select vat_ore from public.sales where id = rid) <> 1170 then raise exception 'refund moms wrong'; end if;
+  if (select (lines->0->>'discount_ore')::int from public.refunds where sale_id = rid) <> 650 then raise exception 'refunds.lines lacks discount'; end if;
+  -- Refund the other 2: the rest of the discount, so the two refunds add up to exactly what was paid.
+  r := public.create_refund(tok, sid, '[{"line_no":1,"qty":2}]', 'Cold', 'cash', t.v('d_mgr')::uuid, '282828');
+  if (r->>'total_ore')::int <> 11700 then raise exception 'second refund wrong %', r; end if;
+  -- A refund of part of the cold-fries order: the fries line carries 12 kr of discounts, so 18 kr goes back.
+  r := public.create_refund(tok, t.v('d_sale1')::uuid, '[{"line_no":3,"qty":1}]', 'Still cold', 'cash', t.v('d_mgr')::uuid, '282828');
+  if (r->>'total_ore')::int <> 1800 then raise exception 'fries refund wrong %', r; end if;
+
+  rep := public.x_report(tok)->'report';
+  x := rep->'discounts';
+  if (x->>'count')::int <> 4 or (x->>'amount_ore')::int <> 9550 or (x->>'refunded_ore')::int <> 3150 then raise exception 'report discounts wrong: %', x; end if;
+  if (select (v->>'amount_ore')::int * 10 + (v->>'count')::int from jsonb_array_elements(x->'by_name') v where v->>'name' = 'Student') <> 35502
+    then raise exception 'by name Student wrong: %', x->'by_name'; end if;
+  if (select (v->>'amount_ore')::int from jsonb_array_elements(x->'by_name') v where v->>'name' = 'Custom' and v->>'source' = 'custom') <> 1000
+    then raise exception 'by name Custom wrong: %', x->'by_name'; end if;
+  if (select (v->>'amount_ore')::int from jsonb_array_elements(x->'by_name') v where v->>'source' = 'voucher') <> 5000
+    then raise exception 'by name voucher wrong: %', x->'by_name'; end if;
+  if (select (v->>'amount_ore')::int * 10 + (v->>'count')::int from jsonb_array_elements(x->'by_staff') v where v->>'name' = 'Cash8') <> 95504
+    then raise exception 'by staff wrong: %', x->'by_staff'; end if;
+end $$;
+reset role;
+-- Refunds of sales without discounts are unchanged (50_refunds covers them); this one has no discount at all.
+do $$ begin
+  if exists (select 1 from public.sale_lines l join public.sales s on s.id = l.sale_id where s.kind = 'refund' and l.parent_line_no is not null and l.discount_ore <> 0)
+    then raise exception 'only top-level lines carry discounts'; end if;
+end $$;
+-- Uneven split: 3 cokes on one line (75 kr), 10 kr off; refunded one at a time they give back 21,67 + 21,66 + 21,67 = 65 kr.
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
+do $$
+declare tok text := t.v('d_cash_tok'); r jsonb; sid uuid; got int[] := '{}';
+begin
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('d_coke'), 'qty', 3)),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Regular guest','approval_id',t.approve())));
+  sid := (r->>'sale_id')::uuid;
+  perform public.pay_cash(tok, sid, 6500);
+  for i in 1..3 loop
+    r := public.create_refund(tok, sid, '[{"line_no":1,"qty":1}]', 'Flat', 'cash', t.v('d_mgr')::uuid, '282828');
+    got := got || (r->>'total_ore')::int;
+  end loop;
+  if got <> array[2167, 2166, 2167] then raise exception 'uneven refunds wrong: %', got; end if;
+end $$;
+reset role;
