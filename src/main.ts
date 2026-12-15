@@ -42,7 +42,7 @@ export async function afterSignIn() {
 }
 
 export function goToPin() {
-  if (membership) pinScreen(api, membership)
+  if (membership) pinScreen(api, membership, { manageStaff: () => mount('<div class="card">Staff screen coming next.</div>') })
 }
 
 async function start() {
