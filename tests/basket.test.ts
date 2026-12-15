@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { lineUnitOre, basketTotals, vatFromGross, describeLine, toSalePayload, type BasketLine } from '../src/basket'
+import { lineUnitOre, basketTotals, vatFromGross, describeLine, toSalePayload, pricedBasket, isGiftLine, type BasketLine } from '../src/basket'
 import type { Menu } from '../src/api'
 
 const menu: Menu = {
@@ -63,5 +63,28 @@ describe('toSalePayload', () => {
     const p = toSalePayload([burger2, meal])
     expect(JSON.stringify(p)).not.toMatch(/price|ore/)
     expect(p[0]).toEqual({ item_id: 'burger', qty: 2, extras: ['cheese'], choices: [] })
+  })
+})
+
+describe('gift cards in the basket', () => {
+  const card: BasketLine = { key: 'g', item_id: '', qty: 1, extras: [], choices: [], giftcard: { value_ore: 20000, valid_until: '2029-12-16' } }
+  const burger: BasketLine = { key: 'b', item_id: 'burger', qty: 1, extras: [], choices: [] }
+  it('is worth its value, has no moms, and gets no share of an order discount', () => {
+    expect(lineUnitOre(card, menu)).toBe(20000)
+    const t = pricedBasket([burger, card], menu, [{ kind: 'percent', value: 10 }], 25)
+    expect(t.amounts).toEqual([650])
+    expect(t.total_ore).toBe(25850)
+    expect(t.vat_ore).toBe(1170)
+    expect(t.perLine).toEqual([650, 0])
+  })
+  it('alone: nothing to discount', () => {
+    expect(() => pricedBasket([card], menu, [{ kind: 'percent', value: 10 }], 25)).toThrow(/nothing left to discount/)
+    expect(pricedBasket([card], menu, [], 25)).toMatchObject({ total_ore: 20000, vat_ore: 0 })
+  })
+  it('is sent as a gift card, and described with its date', () => {
+    expect(toSalePayload([burger, card])[1]).toEqual({ giftcard: { value_ore: 20000, valid_until: '2029-12-16' } })
+    expect(describeLine(card, menu)).toEqual({ title: 'Gift card', details: ['Valid until 16.12.2029'] })
+    expect(isGiftLine(card)).toBe(true)
+    expect(isGiftLine(burger)).toBe(false)
   })
 })

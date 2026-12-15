@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { businessDay, refundableLines, refundTotal } from '../src/refund'
+import { businessDay, refundableLines, refundTotal, refundGoesBack } from '../src/refund'
 import type { SaleLine } from '../src/api'
 
 const L = (line_no: number, parent_line_no: number | null, line_type: SaleLine['line_type'], name: string, qty: number, unit: number, slot_name: string | null = null): SaleLine =>
@@ -52,5 +52,27 @@ describe('refunds of discounted lines', () => {
   })
   it('treats old lines without a discount as 0', () => {
     expect(refundTotal(refundableLines(sale, []), new Map([[1, 1]]))).toBe(7000)
+  })
+})
+
+describe('gift cards in refunds', () => {
+  const withCard = [L(1, null, 'item', 'Classic Burger', 1, 6500), L(2, null, 'giftcard', 'Gift card', 1, 20000)]
+  it('a sold gift card line shows its full value and no discount share', () => {
+    const r = refundableLines([{ ...withCard[0], discount_ore: 650 }, withCard[1]], [])
+    expect(r[1]).toMatchObject({ line_no: 2, unit_ore: 20000, discount_ore: 0, giftcard: true })
+    expect(r[0].giftcard).toBe(false)
+    expect(refundTotal(r, new Map([[2, 1]]))).toBe(20000)
+  })
+  it('food money goes back onto the gift cards first, newest first, then the rest', () => {
+    const cards = [{ card_id: 'a', last4: 'AAAA', paid_ore: 3000, returned_ore: 0 }, { card_id: 'b', last4: 'BBBB', paid_ore: 5000, returned_ore: 0 }]
+    expect(refundGoesBack(10000, 0, cards, 'cash')).toEqual([
+      { card_id: 'b', last4: 'BBBB', amount_ore: 5000 }, { card_id: 'a', last4: 'AAAA', amount_ore: 3000 }, { method: 'cash', amount_ore: 2000 }])
+    expect(refundGoesBack(6000, 0, cards, 'cash')).toEqual([
+      { card_id: 'b', last4: 'BBBB', amount_ore: 5000 }, { card_id: 'a', last4: 'AAAA', amount_ore: 1000 }])
+    expect(refundGoesBack(4000, 0, [{ ...cards[0], returned_ore: 1000 }, { ...cards[1], returned_ore: 5000 }], 'card')).toEqual([
+      { card_id: 'a', last4: 'AAAA', amount_ore: 2000 }, { method: 'card', amount_ore: 2000 }])
+  })
+  it('a refunded gift card goes back by the chosen way, never onto a card', () => {
+    expect(refundGoesBack(20000, 20000, [{ card_id: 'a', last4: 'AAAA', paid_ore: 3000, returned_ore: 0 }], 'cash')).toEqual([{ method: 'cash', amount_ore: 20000 }])
   })
 })

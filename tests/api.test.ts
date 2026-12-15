@@ -304,3 +304,49 @@ describe('kitchen extras api', () => {
     expect(log.join()).toMatch(/select:id, category_id, name, kind, price_ore, sort, active, ingredients/)
   })
 })
+
+describe('gift card api', () => {
+  const rec = (answer: unknown) => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: answer, error: null }) } }
+    return { calls, api: makeApi(db) }
+  }
+  it('sends the code as typed (the database reads it) and only ids otherwise', async () => {
+    const { calls, api } = rec({ ok: true })
+    await api.payGiftCard('tok', 'sale1', ' hgc 7k4m-q2xd ')
+    await api.checkGiftCard('tok', 'HGC-7K4M-Q2XD')
+    await api.giftCardCodesForSale('tok', 'sale1')
+    await api.findGiftCard('store1', '7K4MQ2XD')
+    await api.setGiftCard('store1', 'card1', false, '2030-01-01')
+    expect(calls).toEqual([
+      ['pay_giftcard', { p_token: 'tok', p_sale: 'sale1', p_code: 'hgc 7k4m-q2xd' }],
+      ['check_gift_card', { p_token: 'tok', p_code: 'HGC-7K4M-Q2XD' }],
+      ['gift_card_codes_for_sale', { p_token: 'tok', p_sale: 'sale1' }],
+      ['find_gift_card_admin', { p_store: 'store1', p_code: '7K4MQ2XD' }],
+      ['set_gift_card', { p_store: 'store1', p_card: 'card1', p_active: false, p_valid_until: '2030-01-01' }],
+    ])
+  })
+  it('gives an empty list when there are no codes, and null when no card is found', async () => {
+    expect(await rec(null).api.giftCardCodesForSale('tok', 's')).toEqual([])
+    expect(await rec(null).api.findGiftCard('s', 'x')).toBeNull()
+  })
+  it('a receipt shows each gift card paid with, its last 4 and what is left on it', async () => {
+    const log: string[] = []
+    const rows: Record<string, unknown[]> = {
+      sales: [{ id: 's1', vat_rate: '25.00' }], sale_lines: [], sale_discounts: [],
+      payments: [{ method: 'giftcard', amount_ore: 3000, external_ref: 'c1' }, { method: 'cash', amount_ore: 500, external_ref: null }],
+      gift_cards: [{ id: 'c1', code_last4: 'Q2XD', gift_card_moves: [{ amount_ore: 10000 }, { amount_ore: -3000 }] }],
+    }
+    const db: any = { from: (t: string) => {
+      const res = Promise.resolve({ data: rows[t], error: null })
+      const q: any = { select: (c: string) => { log.push(`${t}:${c}`); return q }, eq: () => q, in: (c: string, v: string[]) => { log.push(`in:${c}=${v}`); return res },
+        order: () => res, limit: () => res }
+      return q
+    } }
+    const s = await makeApi(db).getSale('s1')
+    expect(s.payments[0]).toMatchObject({ method: 'giftcard', last4: 'Q2XD', balance_ore: 7000 })
+    expect(s.payments[1].last4).toBeUndefined()
+    expect(log).toContain('in:id=c1')
+    expect(log.join()).not.toMatch(/\*|code[,)]/)
+  })
+})

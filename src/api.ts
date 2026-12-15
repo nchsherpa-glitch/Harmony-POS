@@ -78,12 +78,30 @@ export type VoucherCheck =
   | { ok: false; reason: 'unknown' | 'expired' | 'used_up' | 'off' }
 export interface SaleDiscount { n: number; line_no: number | null; source: 'preset' | 'custom' | 'voucher'; name: string; amount_ore: number }
 export interface SaleLine {
-  line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra'
+  line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra' | 'giftcard'
   slot_name: string | null; name: string; qty: number; unit_price_ore: number; line_total_ore: number
   /** This top-level line's share of the order's discounts (0 or missing = none). */
   discount_ore?: number
 }
-export interface Payment { method: 'cash' | 'card'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null }
+export interface Payment {
+  method: 'cash' | 'card' | 'giftcard'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null
+  /** Gift card payments only: the card's last 4 letters and what is on it now. */
+  last4?: string; balance_ore?: number
+}
+export type GiftReason = 'unknown' | 'not_paid' | 'expired' | 'off' | 'empty' | 'already_used'
+export type GiftCheck =
+  | { ok: true; card_id: string; last4: string; balance_ore: number; valid_until: string }
+  | { ok: false; reason: GiftReason }
+export type GiftPayResult =
+  | { ok: true; card_id: string; last4: string; used_ore: number; balance_ore: number; still_to_pay_ore: number; paid: boolean }
+  | { ok: false; reason: GiftReason }
+export interface GiftCardCode { card_id: string; code: string; value_ore: number; valid_until: string }
+export interface GiftCardMove { kind: 'issue' | 'redeem' | 'refund' | 'cancel' | 'void' | 'extend'; amount_ore: number; sale_id: string | null
+  order_no: number | null; business_day: string | null; created_at: string }
+export interface GiftCardInfo {
+  card_id: string; last4: string; value_ore: number; balance_ore: number; valid_until: string; active: boolean
+  problem: 'not_paid' | 'expired' | 'off' | 'empty' | null; moves: GiftCardMove[]
+}
 export interface SaleRecord {
   id: string; order_no: number; business_day: string; dine: 'eat_in' | 'takeaway'; status: string
   kind: 'sale' | 'refund'; refers_to: string | null
@@ -100,14 +118,15 @@ export interface OpenCardAttempt { id: string; sale_id: string; amount_ore: numb
 export interface OrderRow {
   id: string; order_no: number; business_day: string; kind: 'sale' | 'refund'; refers_to: string | null
   dine: 'eat_in' | 'takeaway'; status: 'pending' | 'paid' | 'cancelled'; total_ore: number; created_at: string; finished_at: string | null
-  methods: ('cash' | 'card')[]
+  methods: ('cash' | 'card' | 'giftcard')[]
 }
 export interface RefundInfo {
   sale_id: string; original_sale_id: string; reason: string; approved_by: string
   lines: { line_no: number; qty: number; discount_ore?: number }[]; created_at: string
 }
 export type RefundResult =
-  | { ok: true; refund_id: string; order_no: number; total_ore: number }
+  | { ok: true; refund_id: string; order_no: number; total_ore: number
+      back?: ({ card_id: string; last4: string; amount_ore: number } | { method: 'cash' | 'card'; amount_ore: number })[] }
   | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
 
 // ---------- End of day ----------
@@ -117,10 +136,14 @@ export interface PeriodReport {
   refunds: { count: number; total_ore: number; vat_ore: number }
   net_ore: number
   vat: { rate: number; sales_vat_ore: number; refund_vat_ore: number; net_vat_ore: number; net_ex_vat_ore: number }[]
-  methods: { cash_in_ore: number; cash_out_ore: number; card_in_ore: number; card_out_ore: number }
+  methods: { cash_in_ore: number; cash_out_ore: number; card_in_ore: number; card_out_ore: number; giftcard_in_ore?: number; giftcard_out_ore?: number }
   dine: { eat_in_ore: number; takeaway_ore: number }
   staff: { staff_id: string; name: string; sales_count: number; sales_ore: number; refunds_count: number; refunds_ore: number }[]
   items: { name: string; line_type: 'item' | 'meal' | 'choice' | 'extra'; qty: number; amount_ore: number }[]
+  /** Missing on Z reports made before gift cards existed. Sales/refunds/net above are food only. */
+  gift_cards?: { sold_count: number; sold_ore: number; refunded_count: number; refunded_ore: number; redeemed_ore: number; returned_ore: number }
+  /** All money taken, gift cards included (missing on older reports). */
+  taken?: { sales_ore: number; refunds_ore: number }
   cancelled: { count: number; total_ore: number }
   /** Missing on Z reports made before discounts existed. */
   discounts?: {
@@ -377,8 +400,46 @@ export function makeApi(db: SupabaseClient) {
       for (const r of [s, l, p, d]) if (r.error) throw plain(r.error)
       const sale = (s.data as any[])?.[0]
       if (!sale) throw new Error('Receipt not found.')
-      return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[],
+      const payments = (p.data ?? []) as Payment[]
+      const ids = [...new Set(payments.filter((x) => x.method === 'giftcard' && x.external_ref).map((x) => x.external_ref as string))]
+      if (ids.length) {
+        // One read for every gift card on the receipt: its last 4 letters and what is on it now (sum of its ledger).
+        const g = await db.from('gift_cards').select('id, code_last4, gift_card_moves(amount_ore)').in('id', ids)
+        if (g.error) throw plain(g.error)
+        const cards = new Map(((g.data ?? []) as any[]).map((c) => [c.id as string, c]))
+        for (const x of payments) {
+          const c = x.method === 'giftcard' ? cards.get(x.external_ref ?? '') : undefined
+          if (c) { x.last4 = c.code_last4; x.balance_ore = ((c.gift_card_moves ?? []) as any[]).reduce((a, m) => a + m.amount_ore, 0) }
+        }
+      }
+      return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments,
         discounts: (d.data ?? []) as SaleDiscount[] }
+    },
+    // ---------- Gift cards. Codes are sent as typed: the database reads them (and never stores them in the clear). ----------
+    async payGiftCard(token: string, saleId: string, code: string): Promise<GiftPayResult> {
+      const { data, error } = await db.rpc('pay_giftcard', { p_token: token, p_sale: saleId, p_code: code.trim() })
+      if (error) throw plain(error)
+      return data as GiftPayResult
+    },
+    async checkGiftCard(token: string, code: string): Promise<GiftCheck> {
+      const { data, error } = await db.rpc('check_gift_card', { p_token: token, p_code: code.trim() })
+      if (error) throw plain(error)
+      return data as GiftCheck
+    },
+    /** The codes of the gift cards sold in a paid order: only shown for 15 minutes after payment. */
+    async giftCardCodesForSale(token: string, saleId: string): Promise<GiftCardCode[]> {
+      const { data, error } = await db.rpc('gift_card_codes_for_sale', { p_token: token, p_sale: saleId })
+      if (error) throw plain(error)
+      return (data ?? []) as GiftCardCode[]
+    },
+    async findGiftCard(storeId: string, code: string): Promise<GiftCardInfo | null> {
+      const { data, error } = await db.rpc('find_gift_card_admin', { p_store: storeId, p_code: code.trim() })
+      if (error) throw plain(error)
+      return (data ?? null) as GiftCardInfo | null
+    },
+    async setGiftCard(storeId: string, cardId: string, active: boolean, validUntil: string) {
+      const { error } = await db.rpc('set_gift_card', { p_store: storeId, p_card: cardId, p_active: active, p_valid_until: validUntil })
+      if (error) throw plain(error)
     },
     // ---------- Discounts and vouchers ----------
     async listDiscounts(storeId: string): Promise<Discount[]> {
