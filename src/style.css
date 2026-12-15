@@ -113,3 +113,63 @@ button.small { padding: 8px 12px; font-size: 14px; }
 #office > .msg { margin: 0 0 14px; }
 button.small { white-space: nowrap; }
 .opt-cat { font-size: 12px; text-transform: uppercase; color: var(--muted); font-weight: 700; margin: 10px 0 2px; }
+
+/* Sell screen */
+main:has(.sell), main:has(.receipt-page) { max-width: 1200px; }
+.sell { display: grid; grid-template-columns: 1fr 360px; gap: 18px; align-items: start; }
+@media (max-width: 860px) { .sell { grid-template-columns: 1fr; } }
+.sell-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.cat-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.cat-tab { background: #eef4ff; color: var(--cobalt); padding: 12px 18px; font-size: 17px; }
+.cat-tab.on { background: var(--cobalt); color: var(--snow); }
+.item-grid, .opt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.item-btn { background: #fff; border: 2px solid var(--line); color: var(--ink); min-height: 96px; display: flex; flex-direction: column;
+            justify-content: space-between; align-items: flex-start; text-align: left; padding: 12px; }
+.item-btn:hover:not(:disabled) { border-color: var(--cobalt); }
+.item-btn.on { border-color: var(--cobalt); background: #eef4ff; }
+.item-btn.small { min-height: 72px; }
+.item-btn .item-name { font-size: 16px; }
+.item-btn .item-price { color: var(--cobalt); font-weight: 800; }
+.item-btn.soldout { opacity: .45; cursor: not-allowed; }
+.item-btn.soldout .item-price { color: var(--danger); }
+.sell-basket { position: sticky; top: 16px; padding: 20px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #eef4ff; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.seg button { background: transparent; color: var(--cobalt); padding: 10px; }
+.seg button.on { background: var(--cobalt); color: var(--snow); }
+.basket-lines { max-height: 46vh; overflow: auto; }
+.bline { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.bline-main { display: flex; justify-content: space-between; gap: 10px; }
+.bline-price { font-weight: 700; white-space: nowrap; }
+.qty { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.qty button { background: #eef4ff; color: var(--cobalt); width: 38px; height: 38px; padding: 0; font-size: 20px; }
+.total-row { display: flex; justify-content: space-between; font-size: 20px; font-weight: 800; margin-top: 14px; }
+.total-row.big { font-size: 28px; color: var(--cobalt); }
+.modal-bg { position: fixed; inset: 0; background: rgba(11, 26, 51, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+.modal { width: min(620px, 100%); max-height: 92vh; overflow: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { background: #eef4ff; color: var(--cobalt); padding: 10px 14px; font-size: 15px; }
+.chip.on { background: var(--lime); color: var(--ink); }
+.xgroup { margin-top: 14px; }
+.xgroup .muted { margin-bottom: 6px; }
+
+/* Receipt */
+.receipt-page { max-width: 420px; margin: 0 auto; }
+.paid-banner { background: var(--lime); border-radius: 14px; padding: 16px; text-align: center; font-size: 20px; margin-bottom: 14px; }
+.change-big { font-size: 26px; font-weight: 800; margin-top: 6px; }
+.receipt { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 20px; font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
+.receipt hr { border: none; border-top: 1px dashed #999; margin: 10px 0; }
+.r-center { text-align: center; }
+.r-store { font-size: 18px; }
+.r-pre { white-space: pre-line; }
+.r-order { text-align: center; font-size: 40px; font-weight: 800; margin: 8px 0 2px; }
+.r-meta { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; }
+.r-line { display: flex; justify-content: space-between; gap: 10px; }
+.r-line.d1 { padding-left: 14px; } .r-line.d2 { padding-left: 28px; }
+.r-total { font-weight: 800; font-size: 16px; }
+.r-warn { font-weight: 800; color: var(--danger); margin-top: 8px; }
+.r-small { font-size: 11px; color: #666; margin-top: 6px; }
+@media print {
+  .bar, .no-print, .modal-bg { display: none !important; }
+  body, main { background: #fff; padding: 0; margin: 0; }
+  .receipt { border: none; width: 72mm; padding: 0; }
+}

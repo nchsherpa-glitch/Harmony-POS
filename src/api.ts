@@ -51,12 +51,32 @@ const MENU_TABLES: [keyof Menu, string, string][] = [
   ['options', 'meal_slot_options', 'slot_id, item_id, price_ore, sort'],
 ]
 
+// ---------- Selling ----------
+export interface StaffSession { ok: boolean; token: string | null; member_id: string | null; member_name: string | null; member_role: string | null; reason: string }
+export interface StoreSettings { tax_rate: number; currency: string | null; receipt_header: string | null; receipt_footer: string | null }
+export interface CreatedSale { sale_id: string; order_no: number; total_ore: number; vat_ore: number }
+export interface SaleLine {
+  line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra'
+  slot_name: string | null; name: string; qty: number; unit_price_ore: number; line_total_ore: number
+}
+export interface Payment { method: 'cash' | 'card'; amount_ore: number; tendered_ore: number | null; change_ore: number | null }
+export interface SaleRecord {
+  id: string; order_no: number; business_day: string; dine: 'eat_in' | 'takeaway'; status: string
+  total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
+  lines: SaleLine[]; payments: Payment[]
+}
+
+export class SessionExpired extends Error {
+  constructor() { super('Your PIN sign-in has expired. Please enter your PIN again.') }
+}
+
 function plain(error: { message?: string; code?: string } | null): Error {
   const msg = error?.message ?? 'Something went wrong.'
   if (/Invalid login credentials/i.test(msg)) return new Error('Email or password is not right.')
   if (/Email not confirmed/i.test(msg)) return new Error('This email is not confirmed yet. Check your inbox, or confirm it in Supabase.')
   if (/fetch|network/i.test(msg)) return new Error('Cannot reach the internet or Supabase. Check your connection.')
   if (msg === 'not allowed') return new Error('Your account is not allowed to do that.')
+  if (/PIN sign-in has expired/.test(msg)) return new SessionExpired()
   return new Error(msg.charAt(0).toUpperCase() + msg.slice(1))
 }
 
@@ -147,6 +167,46 @@ export function makeApi(db: SupabaseClient) {
     async setItemActive(storeId: string, itemId: string, active: boolean) {
       const { error } = await db.rpc('set_item_active', { p_store: storeId, p_item: itemId, p_active: active })
       if (error) throw plain(error)
+    },
+    async startStaffSession(staffId: string, pin: string): Promise<StaffSession> {
+      const { data, error } = await db.rpc('start_staff_session', { p_staff: staffId, p_pin: pin })
+      if (error) throw plain(error)
+      const row = (Array.isArray(data) ? data[0] : data) as StaffSession | undefined
+      return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid' }
+    },
+    async endStaffSession(token: string) {
+      await db.rpc('end_staff_session', { p_token: token })
+    },
+    async getSettings(storeId: string): Promise<StoreSettings> {
+      const { data, error } = await db.from('settings').select('tax_rate, currency, receipt_header, receipt_footer').eq('store_id', storeId).limit(1)
+      if (error) throw plain(error)
+      const row = (data?.[0] ?? {}) as any
+      return { tax_rate: Number(row.tax_rate ?? 0), currency: row.currency ?? null, receipt_header: row.receipt_header ?? null, receipt_footer: row.receipt_footer ?? null }
+    },
+    async createSale(token: string, dine: 'eat_in' | 'takeaway', lines: unknown[]): Promise<CreatedSale> {
+      const { data, error } = await db.rpc('create_sale', { p_token: token, p_dine: dine, p_lines: lines })
+      if (error) throw plain(error)
+      return data as CreatedSale
+    },
+    async payCash(token: string, saleId: string, tenderedOre: number): Promise<{ change_ore: number }> {
+      const { data, error } = await db.rpc('pay_cash', { p_token: token, p_sale: saleId, p_tendered_ore: tenderedOre })
+      if (error) throw plain(error)
+      return data as { change_ore: number }
+    },
+    async cancelSale(token: string, saleId: string) {
+      const { error } = await db.rpc('cancel_sale', { p_token: token, p_sale: saleId })
+      if (error) throw plain(error)
+    },
+    async getSale(saleId: string): Promise<SaleRecord> {
+      const [s, l, p] = await Promise.all([
+        db.from('sales').select('id, order_no, business_day, dine, status, total_ore, vat_rate, vat_ore, created_at, finished_at, staff_id').eq('id', saleId).limit(1),
+        db.from('sale_lines').select('line_no, parent_line_no, line_type, slot_name, name, qty, unit_price_ore, line_total_ore').eq('sale_id', saleId).order('line_no'),
+        db.from('payments').select('method, amount_ore, tendered_ore, change_ore').eq('sale_id', saleId).order('created_at'),
+      ])
+      for (const r of [s, l, p]) if (r.error) throw plain(r.error)
+      const sale = (s.data as any[])?.[0]
+      if (!sale) throw new Error('Receipt not found.')
+      return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[] }
     },
     async addMember(storeId: string, email: string, role: 'manager' | 'till') {
       const { error } = await db.rpc('add_member', { p_store: storeId, p_email: email.trim(), p_role: role })

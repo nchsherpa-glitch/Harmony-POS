@@ -1,10 +1,10 @@
-import type { Api, Membership, PinResult, Staff } from '../api'
+import type { Api, Membership, StaffSession, Staff } from '../api'
 import { isValidPin, staffPayload } from '../logic'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
 
 const mount = (html: string) => mountApp(html, 'office')
 
-export async function staffScreen(api: Api, m: Membership, who: PinResult | null) {
+export async function staffScreen(api: Api, m: Membership, who: StaffSession | null) {
   const isOwnerAccount = m.role === 'owner'
   let staff: Staff[] = []
 

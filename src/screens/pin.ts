@@ -1,13 +1,15 @@
-import type { Api, Membership, Staff, PinResult } from '../api'
+import type { Api, Membership, Staff, StaffSession } from '../api'
 import { canManageStaff, isValidPin, pinResultMessage } from '../logic'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
 export interface PinNav {
-  /** Open the staff screen. `who` is the manager who unlocked it, or null for first-time setup. */
-  manageStaff: (who: PinResult | null) => void
+  /** Open the back office. `who` is the manager who unlocked it, or null for first-time setup. */
+  manageStaff: (who: StaffSession | null) => void
+  /** Open the sell screen for the signed-in staff member. */
+  sell: (who: StaffSession) => void
 }
 
-export async function pinScreen(api: Api, m: Membership, nav: PinNav) {
+export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '') {
   mount('<div class="card"><p class="hint">Loading staff…</p></div>')
   let staff: Staff[]
   try {
@@ -39,6 +41,7 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav) {
       <div class="card">
         <h1>Who's working?</h1>
         <p class="hint">Tap your name, then enter your PIN.</p>
+        ${notice ? `<div class="msg error" style="margin:0 0 16px">${esc(notice)}</div>` : ''}
         <div class="names">
           ${staff.map((s) => `<button class="name-btn" data-id="${esc(s.id)}">${esc(s.display_name)}</button>`).join('')}
         </div>
@@ -78,7 +81,7 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav) {
         sending = true
         hideMessage(msg)
         try {
-          const r = await api.verifyPin(person.id, pin)
+          const r = await api.startStaffSession(person.id, pin)
           if (r.ok) { cleanup(); welcome(r); return }
           showMessage(msg, pinResultMessage(r.reason))
         } catch (e) {
@@ -103,7 +106,7 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav) {
     draw()
   }
 
-  function welcome(r: PinResult) {
+  function welcome(r: StaffSession) {
     const showManage = canManageStaff(r.member_role ?? '')
     const root = mount(`
       <div class="narrow">
@@ -112,12 +115,16 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav) {
           <div class="who">${esc(r.member_name)}</div>
           <span class="role-tag">${esc(r.member_role)}</span>
         </div>
-        <div class="space"></div>
-        ${showManage ? `<button class="secondary" style="width:100%" id="manage">Back office (staff &amp; menu)</button>
-          ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff changes will be refused. Sign in with an owner or manager account to change staff.</p>'}` : ''}
-        <button class="primary" id="done">Done — next person</button>
+        <button class="primary" id="sell">Start selling</button>
+        ${showManage ? `<button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office (staff &amp; menu)</button>
+          ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}` : ''}
+        <button class="link" id="done" style="width:100%;margin-top:8px">Done — next person</button>
       </div>`)
     root.querySelector('#manage')?.addEventListener('click', () => nav.manageStaff(r))
-    root.querySelector('#done')!.addEventListener('click', pickName)
+    root.querySelector('#sell')!.addEventListener('click', () => nav.sell(r))
+    root.querySelector('#done')!.addEventListener('click', async () => {
+      if (r.token) await api.endStaffSession(r.token).catch(() => {})
+      pickName()
+    })
   }
 }

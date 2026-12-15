@@ -1,0 +1,64 @@
+import type { Api, Membership, SaleLine, SaleRecord, StoreSettings } from '../api'
+import { formatKr } from '../money'
+import { esc, mount, showMessage } from '../ui'
+
+const when = (iso: string) =>
+  new Intl.DateTimeFormat('da-DK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Copenhagen' }).format(new Date(iso))
+
+export function receiptHtml(sale: SaleRecord, storeName: string, staffName: string, settings: StoreSettings): string {
+  const children = (no: number) => sale.lines.filter((l) => l.parent_line_no === no)
+  const lineHtml = (l: SaleLine, depth: number): string => {
+    const label = l.line_type === 'choice' ? `${l.slot_name}: ${l.name}` : l.line_type === 'extra' ? `+ ${l.name}` : `${l.qty} × ${l.name}`
+    const price = depth === 0 || l.line_total_ore ? formatKr(l.line_total_ore) : ''
+    return `<div class="r-line d${depth}"><span>${esc(label)}</span><span>${price}</span></div>` +
+      children(l.line_no).map((c) => lineHtml(c, depth + 1)).join('')
+  }
+  const cash = sale.payments.find((p) => p.method === 'cash')
+  return `
+    <div class="receipt" id="receipt">
+      <div class="r-center"><b class="r-store">${esc(storeName)}</b></div>
+      ${settings.receipt_header ? `<div class="r-center r-pre">${esc(settings.receipt_header)}</div>` : ''}
+      <div class="r-order">#${sale.order_no}</div>
+      <div class="r-center">${sale.dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</div>
+      <div class="r-meta"><span>${esc(when(sale.finished_at ?? sale.created_at))}</span><span>Served by ${esc(staffName)}</span></div>
+      <hr />
+      ${sale.lines.filter((l) => l.parent_line_no === null).map((l) => lineHtml(l, 0)).join('')}
+      <hr />
+      <div class="r-line r-total"><span>Total</span><span>${formatKr(sale.total_ore)}</span></div>
+      <div class="r-line"><span>Heraf moms ${String(sale.vat_rate).replace('.', ',')}%</span><span>${formatKr(sale.vat_ore)}</span></div>
+      ${cash ? `<div class="r-line"><span>Cash given</span><span>${formatKr(cash.tendered_ore ?? cash.amount_ore)}</span></div>
+                <div class="r-line"><span>Change</span><span>${formatKr(cash.change_ore ?? 0)}</span></div>` : ''}
+      ${sale.payments.filter((p) => p.method === 'card').map((p) => `<div class="r-line"><span>Card</span><span>${formatKr(p.amount_ore)}</span></div>`).join('')}
+      ${sale.status !== 'paid' ? `<div class="r-center r-warn">${sale.status === 'cancelled' ? 'CANCELLED — NOT PAID' : 'NOT PAID'}</div>` : ''}
+      <hr />
+      ${settings.receipt_footer ? `<div class="r-center r-pre">${esc(settings.receipt_footer)}</div>` : ''}
+      <div class="r-center r-small">Receipt ${esc(sale.business_day)}-${sale.order_no} · ${esc(sale.id.slice(0, 8))}</div>
+    </div>`
+}
+
+export async function receiptScreen(api: Api, m: Membership, saleId: string, staffName: string, settings: StoreSettings, next: () => void) {
+  mount('<div class="card narrow"><p class="hint">Loading receipt…</p></div>')
+  try {
+    const sale = await api.getSale(saleId)
+    const cash = sale.payments.find((p) => p.method === 'cash')
+    const root = mount(`
+      <div class="receipt-page">
+        <div class="paid-banner no-print">
+          <div>Paid ✓ Order <b>#${sale.order_no}</b></div>
+          ${cash && cash.change_ore ? `<div class="change-big">Give change: ${formatKr(cash.change_ore)}</div>` : ''}
+        </div>
+        ${receiptHtml(sale, m.store_name, staffName, settings)}
+        <div class="row no-print" style="margin-top:16px">
+          <button class="secondary" id="print">Print receipt</button>
+          <button class="primary" id="next" style="margin-top:0">New order</button>
+        </div>
+      </div>`)
+    root.querySelector('#print')!.addEventListener('click', () => window.print())
+    root.querySelector('#next')!.addEventListener('click', next)
+    root.querySelector<HTMLButtonElement>('#next')!.focus()
+  } catch (e) {
+    mount('<div class="card narrow"><h1>Paid ✓</h1><p class="hint">The sale is saved, but the receipt could not be shown.</p><div class="msg error"></div><button class="primary" id="next">New order</button></div>')
+    showMessage(document.querySelector('.msg'), (e as Error).message)
+    document.getElementById('next')!.onclick = next
+  }
+}

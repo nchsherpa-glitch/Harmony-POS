@@ -64,3 +64,18 @@ describe('menu api', () => {
     expect(calls[0][1].p_groups).toEqual(['g1'])
   })
 })
+
+describe('selling api', () => {
+  it('turns an expired staff ticket into a SessionExpired error', async () => {
+    const { SessionExpired } = await import('../src/api')
+    const db: any = { rpc: () => Promise.resolve({ data: null, error: { message: 'your PIN sign-in has expired; please enter your PIN again' } }) }
+    await expect(makeApi(db).createSale('t', 'takeaway', [])).rejects.toBeInstanceOf(SessionExpired)
+  })
+  it('sends the ticket, eat in/takeaway and lines to create_sale', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, a: any) => { calls.push([fn, a]); return Promise.resolve({ data: { sale_id: 's', order_no: 1, total_ore: 100, vat_ore: 20 }, error: null }) } }
+    const r = await makeApi(db).createSale('tok', 'eat_in', [{ item_id: 'x', qty: 1 }])
+    expect(calls[0]).toEqual(['create_sale', { p_token: 'tok', p_dine: 'eat_in', p_lines: [{ item_id: 'x', qty: 1 }] }])
+    expect(r.order_no).toBe(1)
+  })
+})
