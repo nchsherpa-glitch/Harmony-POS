@@ -139,3 +139,37 @@ describe('card api', () => {
     expect(r).toEqual([{ id: 'a', sale_id: 's', amount_ore: 6500, created_at: 'x', order_no: 4 }])
   })
 })
+
+describe('end of day api', () => {
+  it('sends only the cash count and approval to close_day, never any totals', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: { ok: true, z_id: 'z1', z_no: 1 }, error: null }) } }
+    const r = await makeApi(db).closeDay('tok', { counted_ore: 112000, to_bank_ore: 12000, reason: ' Wrong change ', manager_id: 'm1', manager_pin: '2222', starting_ore: null })
+    expect(r).toEqual({ ok: true, z_id: 'z1', z_no: 1 })
+    expect(calls[0]).toEqual(['close_day', { p_token: 'tok', p_counted_ore: 112000, p_to_bank_ore: 12000, p_reason: 'Wrong change',
+      p_manager: 'm1', p_manager_pin: '2222', p_starting_ore: null }])
+  })
+  it('maps an expired PIN ticket on the X report', async () => {
+    const db: any = { rpc: () => Promise.resolve({ data: null, error: { message: 'your PIN sign-in has expired; please enter your PIN again' } }) }
+    await expect(makeApi(db).xReport('tok')).rejects.toBeInstanceOf(SessionExpired)
+  })
+  it('saves settings only through save_settings', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: null, error: null }) } }
+    await makeApi(db).saveSettings('s1', { name: 'Z', address: 'A', cvr: '12345678', phone: '', header: '', footer: 'Tak', tax_rate: 25, day_close: '04:00' })
+    expect(calls).toEqual([['save_settings', { p_store: 's1', p_name: 'Z', p_address: 'A', p_cvr: '12345678', p_phone: '', p_header: '',
+      p_footer: 'Tak', p_tax_rate: 25, p_day_close: '04:00' }]])
+  })
+  it('reads Z reports with explicit columns', async () => {
+    const log: string[] = []
+    const q: any = {
+      select(c: string) { log.push('select:' + c); return q },
+      eq(c: string, v: string) { log.push(`eq:${c}=${v}`); return q },
+      order() { return Promise.resolve({ data: [{ id: 'z', z_no: 2, net_ore: 22900 }], error: null }) },
+    }
+    const r = await makeApi({ from: () => q } as any).listZ('s1')
+    expect(log.join()).not.toMatch(/\*/)
+    expect(log).toContain('eq:store_id=s1')
+    expect(r[0].net_ore).toBe(22900)
+  })
+})

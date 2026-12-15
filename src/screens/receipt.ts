@@ -1,6 +1,7 @@
 import type { Api, Membership, SaleLine, SaleRecord, StoreSettings } from '../api'
 import { formatKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
+import { shopLines } from '../zreport'
 
 const when = (iso: string) =>
   new Intl.DateTimeFormat('da-DK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Copenhagen' }).format(new Date(iso))
@@ -20,6 +21,7 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
   return `
     <div class="receipt" id="receipt">
       <div class="r-center"><b class="r-store">${esc(storeName)}</b></div>
+      ${shopLines(settings).map((l) => `<div class="r-center">${esc(l)}</div>`).join('')}
       ${settings.receipt_header ? `<div class="r-center r-pre">${esc(settings.receipt_header)}</div>` : ''}
       ${isRefund ? `<div class="r-center r-refund">REFUND · KREDITNOTA</div>` : ''}
       <div class="r-order">#${sale.order_no}</div>

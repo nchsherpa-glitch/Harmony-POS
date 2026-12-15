@@ -20,7 +20,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   const token = who.token!
   let staff: Staff[] = []
   let settings: StoreSettings
-  let day = businessDay(Date.now())
+  let day = ''
   let search = ''
 
   mount('<div class="card"><p class="hint">Loading orders…</p></div>')
@@ -29,6 +29,9 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   } catch (e) {
     return problem(e)
   }
+  const closeHour = (() => { const [h, mi] = settings.business_day_close.split(':').map(Number); return h + (mi || 0) / 60 })()
+  const today = () => businessDay(Date.now(), closeHour)
+  day = today()
   const nameOf = (id: string) => staff.find((s) => s.id === id)?.display_name ?? ''
 
   function problem(e: unknown) {
@@ -53,7 +56,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
           <button class="link" id="back">← Back to selling</button>
         </div>
         <div class="row orders-filter">
-          <label>Day <input type="date" id="day" value="${esc(day)}" max="${esc(businessDay(Date.now()))}" /></label>
+          <label>Day <input type="date" id="day" value="${esc(day)}" max="${esc(today())}" /></label>
           <label>Order no. <input id="find" inputmode="numeric" value="${esc(search)}" placeholder="e.g. 12" /></label>
         </div>
         <p class="muted">${paid.filter((r) => r.kind === 'sale').length} paid orders · sales ${formatKr(sum('sale'))}

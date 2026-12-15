@@ -169,7 +169,9 @@ main:has(.sell), main:has(.receipt-page) { max-width: 1200px; }
 .r-warn { font-weight: 800; color: var(--danger); margin-top: 8px; }
 .r-small { font-size: 11px; color: #666; margin-top: 6px; }
 @media print {
-  .bar, .no-print, .modal-bg { display: none !important; }
+  .bar, .no-print, .modal-bg, .tabs { display: none !important; }
+  .print-only { display: block !important; }
+  .eod-cols { display: block !important; }
   body, main { background: #fff; padding: 0; margin: 0; }
   .receipt { border: none; width: 72mm; padding: 0; }
 }
@@ -234,3 +236,21 @@ table.orders tr.faded { color: var(--muted); }
 .refund-form .refund-lines { margin: 8px 0; }
 .refund-form select { width: 100%; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid var(--line); }
 .refund-form h2 { margin-top: 22px; }
+
+/* ---------- End of day, reports, settings ---------- */
+.print-only { display: none; }
+.warn-text { color: var(--danger); font-weight: 700; }
+.eod { max-width: 980px; margin: 0 auto; }
+.eod-cols { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 20px; align-items: start; }
+.close-form h2 { margin-top: 22px; }
+.close-form .total-row { font-size: 18px; }
+.pending { margin: 8px 0 0 18px; }
+.report .r-line.r-warn { margin-top: 0; }
+.z-list { display: grid; gap: 8px; }
+.z-row { display: grid; grid-template-columns: 60px 1fr auto auto; gap: 14px; align-items: center; text-align: left;
+  background: var(--snow); color: var(--ink); border: 1px solid var(--line); padding: 12px 14px; }
+.z-row:hover { border-color: var(--cobalt); background: #eef4ff; }
+.z-row b { color: var(--cobalt); font-size: 18px; }
+.settings textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
+.settings h2 { margin-top: 22px; }
+@media (max-width: 760px) { .eod-cols { grid-template-columns: 1fr; } .z-row { grid-template-columns: 50px 1fr; } }

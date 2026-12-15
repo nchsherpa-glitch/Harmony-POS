@@ -53,7 +53,13 @@ const MENU_TABLES: [keyof Menu, string, string][] = [
 
 // ---------- Selling ----------
 export interface StaffSession { ok: boolean; token: string | null; member_id: string | null; member_name: string | null; member_role: string | null; reason: string }
-export interface StoreSettings { tax_rate: number; currency: string | null; receipt_header: string | null; receipt_footer: string | null }
+export interface StoreSettings {
+  tax_rate: number; currency: string | null; receipt_header: string | null; receipt_footer: string | null
+  address: string | null; cvr: string | null; phone: string | null; business_day_close: string; timezone: string | null
+}
+export interface SettingsDraft {
+  name: string; address: string; cvr: string; phone: string; header: string; footer: string; tax_rate: number; day_close: string
+}
 export interface CreatedSale { sale_id: string; order_no: number; total_ore: number; vat_ore: number }
 export interface SaleLine {
   line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra'
@@ -84,6 +90,38 @@ export interface RefundInfo {
 }
 export type RefundResult =
   | { ok: true; refund_id: string; order_no: number; total_ore: number }
+  | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
+
+// ---------- End of day ----------
+export interface PeriodReport {
+  seq: { from: number; to: number }
+  sales: { count: number; total_ore: number; vat_ore: number }
+  refunds: { count: number; total_ore: number; vat_ore: number }
+  net_ore: number
+  vat: { rate: number; sales_vat_ore: number; refund_vat_ore: number; net_vat_ore: number; net_ex_vat_ore: number }[]
+  methods: { cash_in_ore: number; cash_out_ore: number; card_in_ore: number; card_out_ore: number }
+  dine: { eat_in_ore: number; takeaway_ore: number }
+  staff: { staff_id: string; name: string; sales_count: number; sales_ore: number; refunds_count: number; refunds_ore: number }[]
+  items: { name: string; line_type: 'item' | 'meal' | 'choice' | 'extra'; qty: number; amount_ore: number }[]
+  cancelled: { count: number; total_ore: number }
+  first: { business_day: string; order_no: number } | null
+  last: { business_day: string; order_no: number } | null
+}
+export interface PendingOrder { sale_id: string; order_no: number; business_day: string; total_ore: number; card_pending: boolean }
+export interface XReport {
+  report: PeriodReport; pending: PendingOrder[]; last_z_no: number | null
+  period_start: string | null; opening_ore: number | null; expected_ore: number | null
+}
+export interface ZReport {
+  id: string; z_no: number; from_seq: number; to_seq: number; period_start: string; period_end: string
+  closed_by: string; approved_by: string; opening_ore: number; expected_ore: number; counted_ore: number
+  difference_ore: number; reason: string | null; to_bank_ore: number; next_opening_ore: number
+  grand_sales_ore: number; grand_refunds_ore: number; report: PeriodReport; created_at: string; hash: string
+}
+export type ZListRow = Pick<ZReport, 'id' | 'z_no' | 'period_start' | 'period_end' | 'counted_ore' | 'difference_ore'> & { net_ore: number }
+export interface CloseInput { counted_ore: number; to_bank_ore: number; reason: string; manager_id: string; manager_pin: string; starting_ore: number | null }
+export type CloseResult =
+  | { ok: true; z_id: string; z_no: number }
   | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
 
 export type KitchenStatus = 'new' | 'done' | 'collected'
@@ -205,10 +243,58 @@ export function makeApi(db: SupabaseClient) {
       await db.rpc('end_staff_session', { p_token: token })
     },
     async getSettings(storeId: string): Promise<StoreSettings> {
-      const { data, error } = await db.from('settings').select('tax_rate, currency, receipt_header, receipt_footer').eq('store_id', storeId).limit(1)
+      const { data, error } = await db.from('settings')
+        .select('tax_rate, currency, receipt_header, receipt_footer, address, cvr, phone, business_day_close, timezone')
+        .eq('store_id', storeId).limit(1)
       if (error) throw plain(error)
       const row = (data?.[0] ?? {}) as any
-      return { tax_rate: Number(row.tax_rate ?? 0), currency: row.currency ?? null, receipt_header: row.receipt_header ?? null, receipt_footer: row.receipt_footer ?? null }
+      return {
+        tax_rate: Number(row.tax_rate ?? 0), currency: row.currency ?? null, receipt_header: row.receipt_header ?? null,
+        receipt_footer: row.receipt_footer ?? null, address: row.address ?? null, cvr: row.cvr ?? null, phone: row.phone ?? null,
+        business_day_close: String(row.business_day_close ?? '04:00').slice(0, 5), timezone: row.timezone ?? null,
+      }
+    },
+    /** Owner only (checked by the database). */
+    async saveSettings(storeId: string, d: SettingsDraft) {
+      const { error } = await db.rpc('save_settings', {
+        p_store: storeId, p_name: d.name, p_address: d.address, p_cvr: d.cvr, p_phone: d.phone, p_header: d.header,
+        p_footer: d.footer, p_tax_rate: d.tax_rate, p_day_close: d.day_close,
+      })
+      if (error) throw plain(error)
+    },
+    // ---------- End of day: figures always come from the database ----------
+    async xReport(token: string): Promise<XReport> {
+      const { data, error } = await db.rpc('x_report', { p_token: token })
+      if (error) throw plain(error)
+      return data as XReport
+    },
+    async closeDay(token: string, c: CloseInput): Promise<CloseResult> {
+      const { data, error } = await db.rpc('close_day', {
+        p_token: token, p_counted_ore: c.counted_ore, p_to_bank_ore: c.to_bank_ore, p_reason: c.reason.trim(),
+        p_manager: c.manager_id, p_manager_pin: c.manager_pin, p_starting_ore: c.starting_ore,
+      })
+      if (error) throw plain(error)
+      return data as CloseResult
+    },
+    async listZ(storeId: string): Promise<ZListRow[]> {
+      const { data, error } = await db.from('z_reports')
+        .select('id, z_no, period_start, period_end, counted_ore, difference_ore, net_ore:report->net_ore')
+        .eq('store_id', storeId).order('z_no', { ascending: false })
+      if (error) throw plain(error)
+      return ((data ?? []) as any[]).map((r) => ({ ...r, net_ore: Number(r.net_ore ?? 0) }))
+    },
+    async getZ(zId: string): Promise<ZReport> {
+      const { data, error } = await db.from('z_reports')
+        .select('id, z_no, from_seq, to_seq, period_start, period_end, closed_by, approved_by, opening_ore, expected_ore, counted_ore, difference_ore, reason, to_bank_ore, next_opening_ore, grand_sales_ore, grand_refunds_ore, report, created_at, hash')
+        .eq('id', zId).limit(1)
+      if (error) throw plain(error)
+      const z = (data as any[])?.[0]
+      if (!z) throw new Error('Z report not found.')
+      return { ...z, grand_sales_ore: Number(z.grand_sales_ore), grand_refunds_ore: Number(z.grand_refunds_ore) }
+    },
+    async zReprinted(zId: string) {
+      const { error } = await db.rpc('z_reprinted', { p_z: zId })
+      if (error) throw plain(error)
     },
     async createSale(token: string, dine: 'eat_in' | 'takeaway', lines: unknown[]): Promise<CreatedSale> {
       const { data, error } = await db.rpc('create_sale', { p_token: token, p_dine: dine, p_lines: lines })

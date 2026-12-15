@@ -5,6 +5,7 @@ import { esc, mount, showMessage } from '../ui'
 import { receiptScreen } from './receipt'
 import { cardPayment } from './card'
 import { ordersScreen } from './orders'
+import { endOfDayScreen } from './zreport'
 
 export interface SellNav {
   /** Staff ticket expired or staff wants to switch: back to the PIN screen. */
@@ -62,7 +63,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         <section class="sell-menu">
           <div class="sell-top">
             <span class="muted">Selling as <b>${esc(who.member_name)}</b></span>
-            <span><button class="link" id="orders">Orders &amp; refunds</button> · <button class="link" id="switch">Switch user</button></span>
+            <span><button class="link" id="orders">Orders &amp; refunds</button> · <button class="link" id="eod">End of day</button> · <button class="link" id="switch">Switch user</button></span>
           </div>
           <div class="cat-tabs">
             ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
@@ -110,6 +111,10 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     root.querySelector('#orders')!.addEventListener('click', () => {
       if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return
       ordersScreen(api, m, who, { back: () => sellScreen(api, m, who, nav), toPin: nav.toPin })
+    })
+    root.querySelector('#eod')!.addEventListener('click', () => {
+      if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return
+      endOfDayScreen(api, m, who, { back: () => sellScreen(api, m, who, nav), toPin: nav.toPin })
     })
     root.querySelector('#switch')!.addEventListener('click', () => {
       if (basket.length && !confirm('Clear this order and switch user?')) return
