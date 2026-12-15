@@ -14,7 +14,7 @@ create function t.last_call() returns setof private_net.fake_http_log language s
 grant execute on function t.sumup_says(text, text, int, text), t.calls(), t.last_call() to authenticated;
 
 -- ===== Before the Vault is filled in =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1';  -- owner
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();  -- owner
 do $$
 declare s uuid := '30000000-0000-0000-0000-000000000003'; st jsonb;
 begin
@@ -24,7 +24,7 @@ begin
   perform t.expect_error(format('select public.card_pair_reader(%L, %L, %L)', s, 'ABCD1234', 'Counter'), 'not set up yet');
 end $$;
 -- A till without a paired reader is told so (before anything is sent anywhere).
-set test.uid = '00000000-0000-0000-0000-0000000000f1';
+set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();
 do $$
 declare tok text := (select v from t.vars where k='token'); r jsonb;
 begin
@@ -38,11 +38,11 @@ reset role;
 insert into vault.secrets (name, secret) values ('sumup_api_key', 'sup_sk_test_FAKE'), ('sumup_merchant_code', 'MTEST123');
 
 -- ===== Pairing the reader =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';  -- till account: not a manager
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();  -- till account: not a manager
 do $$ begin
   perform t.expect_error(format('select public.card_pair_reader(%L, %L, %L)', '30000000-0000-0000-0000-000000000003', 'ABCD1234', 'Counter'), 'not allowed');
 end $$;
-set test.uid = '00000000-0000-0000-0000-0000000000e1';  -- owner
+set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();  -- owner
 do $$
 declare s uuid := '30000000-0000-0000-0000-000000000003'; id uuid; st jsonb; l record;
 begin
@@ -64,7 +64,7 @@ end $$;
 reset role;
 
 -- ===== Taking card payments (till account, cashier ticket) =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();
 do $$
 declare
   tok text := (select v from t.vars where k='token');
@@ -146,7 +146,7 @@ alter table public.card_attempts disable trigger card_attempts_guard;
 update public.card_attempts set cancel_requested_at = now() - interval '30 seconds' where id = (select v from t.vars where k='cancel_att')::uuid;
 alter table public.card_attempts enable trigger card_attempts_guard;
 
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();
 do $$
 declare tok text := (select v from t.vars where k='token'); burger text := (select v from t.vars where k='burger');
         att uuid := (select v from t.vars where k='cancel_att'); sale uuid := (select v from t.vars where k='cancel_sale');
@@ -188,7 +188,7 @@ end $$;
 reset role;
 
 -- ===== Other shop and anonymous =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4'; select t.unlock_all();
 do $$ declare ss record; begin
   if (select count(*) from public.card_attempts) + (select count(*) from public.card_readers) <> 0 then raise exception 'other shop must see nothing'; end if;
   perform t.expect_error(format('select public.card_status(%L)', '30000000-0000-0000-0000-000000000003'), 'not allowed');
@@ -218,7 +218,7 @@ do $$ declare bad int; begin
   if (select count(*) from public.audit_log where action = 'sale_paid' and details->>'method' = 'card') <> 2 then raise exception 'card sales logged'; end if;
 end $$;
 -- Removing the reader
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();
 do $$ begin
   perform public.card_remove_reader('30000000-0000-0000-0000-000000000003', (select v from t.vars where k='reader')::uuid);
   if public.card_status('30000000-0000-0000-0000-000000000003')->>'reader_id' is not null then raise exception 'reader should be gone'; end if;

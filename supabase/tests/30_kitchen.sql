@@ -10,14 +10,16 @@ do $$ begin
     raise exception 'kitchen_tickets must be in the live-updates channel'; end if;
 end $$;
 
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();
 do $$
-declare tok text := (select v from t.vars where k='token');
+declare tok text := (select token from public.start_staff_session_by_code('30000000-0000-0000-0000-000000000003', '999900'));  -- Max, manager
+        cashier_tok text := (select v from t.vars where k='token');
         sale uuid := (select sale_id from public.kitchen_tickets where store_id = '30000000-0000-0000-0000-000000000003' limit 1);
         n int;
 begin
   if sale is null then raise exception 'expected a kitchen ticket from the sales tests'; end if;
   if (select status from public.kitchen_tickets where sale_id = sale) <> 'new' then raise exception 'a paid order starts as new'; end if;
+  perform t.expect_error(format('select public.set_ticket_status(%L, %L, %L)', cashier_tok, sale, 'done'), 'only a manager can use the kitchen screen');
   perform public.set_ticket_status(tok, sale, 'done');
   if (select status from public.kitchen_tickets where sale_id = sale) <> 'done' then raise exception 'should be done'; end if;
   perform public.set_ticket_status(tok, sale, 'new');       -- undo a mis-tap
@@ -43,7 +45,7 @@ do $$ declare n int; begin
 end $$;
 
 -- Someone from another shop can neither see nor change these tickets, even with the right ticket id.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4'; select t.unlock_all();
 do $$ begin
   if (select count(*) from public.kitchen_tickets) <> 0 then raise exception 'other shop must not see tickets'; end if;
   perform t.expect_error(format('select public.set_ticket_status(%L, %L, %L)', (select v from t.vars where k='token'),
@@ -51,7 +53,7 @@ do $$ begin
 end $$;
 -- Even with their own valid PIN sign-in, they can't move the first shop's orders.
 do $$ declare ss record; begin
-  perform public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Olga', 'cashier', '444400', true);
+  perform public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Olga', 'manager', '444400', true);
   select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select id from public.staff where display_name = 'Olga')), '444400');
   if not ss.ok then raise exception 'Olga should get a ticket'; end if;
   perform t.expect_error(format('select public.set_ticket_status(%L, %L, %L)', ss.token,

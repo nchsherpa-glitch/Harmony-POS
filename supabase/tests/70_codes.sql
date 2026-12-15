@@ -29,10 +29,14 @@ declare s uuid := '70000000-0000-0000-0000-000000000007';
 begin
   insert into t.vars values ('c_ann', public.upsert_staff(s, null, 'Ann7', 'cashier', '111111', true));
   insert into t.vars values ('c_bo', public.upsert_staff(s, null, 'Bo7', 'manager', '222222', true));
+  -- Now the shop has a manager, so first-time setup is over: the back office needs a code.
+  perform t.expect_error(format('select public.upsert_staff(%L, null, %L, %L, %L, true)', s, 'Ola7', 'owner', '777777'), 'not allowed');
+  perform t.unlock(s, 'owner');
   insert into t.vars values ('c_ola', public.upsert_staff(s, null, 'Ola7', 'owner', '777777', true));
 end $$;
 reset role;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
+select t.unlock('70000000-0000-0000-0000-000000000007', 'owner');
 do $$
 declare s uuid := '70000000-0000-0000-0000-000000000007';
 begin
@@ -168,3 +172,62 @@ do $$ begin
   if not exists (select 1 from public.audit_log where action = 'code_set' and staff_id = (select id from public.staff where display_name = 'Eve7')) then
     raise exception 'code_set not logged'; end if;
 end $$;
+
+-- ===== Back office and kitchen: managers and owners only =====
+delete from private.back_office_access;
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
+do $$
+declare s uuid := '70000000-0000-0000-0000-000000000007';
+  ann text := (select token from public.start_staff_session_by_code(s, '111111'));  -- Di7, cashier (sessions belong to this account)
+  bo text := (select token from public.start_staff_session_by_code(s, '222222')); c uuid; item uuid;
+begin
+  perform t.expect_error(format('select public.save_category(%L, null, %L, 0, true)', s, 'Food'), 'not allowed');
+  perform t.expect_error(format('select public.open_back_office(%L)', ann), 'only a manager or the owner can open the back office');
+  perform public.open_back_office(bo);
+  c := public.save_category(s, null, 'Food', 0, true);
+  item := public.save_item(s, null, c, 'Burger', 'item', 6500, true, 1, null, null);
+  insert into t.vars values ('c_item', item);
+  perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', s, 'Code Shop', '04:00'), 'only the owner can change settings');
+  perform public.close_back_office(s);
+  perform t.expect_error(format('select public.save_category(%L, null, %L, 0, true)', s, 'Drinks'), 'not allowed');
+  perform public.open_back_office(bo);
+end $$;
+reset role;
+update private.back_office_access set expires_at = now() - interval '1 second';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
+do $$
+declare s uuid := '70000000-0000-0000-0000-000000000007'; r record;
+begin
+  perform t.expect_error(format('select public.save_category(%L, null, %L, 0, true)', s, 'Drinks'), 'not allowed');
+  select * into r from public.start_staff_session_by_code(s, '777777');
+  perform public.open_back_office(r.token);
+  perform public.save_settings(s, 'Code Shop', null, null, null, null, null, 25, '04:00');
+end $$;
+reset role;
+do $$ begin
+  if not exists (select 1 from public.audit_log where action = 'back_office_opened' and store_id = '70000000-0000-0000-0000-000000000007') then
+    raise exception 'back_office_opened not logged'; end if;
+  if not exists (select 1 from public.audit_log where action = 'back_office_closed' and store_id = '70000000-0000-0000-0000-000000000007') then
+    raise exception 'back_office_closed not logged'; end if;
+end $$;
+-- A till account (not owner/manager) stays out of the back office even with a manager code.
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f7';
+do $$
+declare s uuid := '70000000-0000-0000-0000-000000000007'; bo text := (select v from t.vars where k = 'c_bo_tok');
+  ann text; r jsonb;
+begin
+  perform public.open_back_office(bo);
+  perform t.expect_error(format('select public.save_category(%L, null, %L, 0, true)', s, 'Hack'), 'not allowed');
+  -- Kitchen: a cashier can sell but not move kitchen tickets.
+  ann := (select token from public.start_staff_session_by_code(s, '111111'));  -- Di7, cashier
+  r := public.create_sale(ann, 'takeaway', jsonb_build_array(jsonb_build_object('item_id', (select v from t.vars where k = 'c_item'))));
+  perform public.pay_cash(ann, (r->>'sale_id')::uuid, 6500);
+  perform t.expect_error(format('select public.set_ticket_status(%L, %L, %L)', ann, r->>'sale_id', 'done'), 'only a manager can use the kitchen screen');
+  perform public.set_ticket_status(bo, (r->>'sale_id')::uuid, 'done');
+end $$;
+reset role;
+-- First-time setup: a shop with no staff yet lets its owner account add the first person.
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e8';
+select public.upsert_staff('70000000-0000-0000-0000-000000000008', null, 'First8', 'owner', '808080', true) is not null as first_staff_ok;
+select t.expect_error($q$select public.save_category('70000000-0000-0000-0000-000000000008', null, 'Food', 0, true)$q$, 'not allowed');
+reset role;

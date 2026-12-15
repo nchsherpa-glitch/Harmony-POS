@@ -213,3 +213,88 @@ revoke all on function public.start_staff_session_by_code(uuid, text), public.st
   public.set_own_code(text, text) from public, anon;
 grant execute on function public.start_staff_session_by_code(uuid, text), public.staff_without_code(uuid),
   public.set_own_code(text, text) to authenticated;
+
+-- ===== 4. Back office and kitchen: managers and owners only =====
+-- The back office opens on this account only after a manager or owner typed their code (2 hours, or until closed).
+create table private.back_office_access (
+  store_id uuid not null references public.stores(id) on delete cascade,
+  user_id uuid not null,
+  staff_id uuid references public.staff(id) on delete cascade,
+  role text not null check (role in ('manager','owner')),
+  expires_at timestamptz not null,
+  primary key (store_id, user_id)
+);
+revoke all on private.back_office_access from public, anon, authenticated;
+
+-- First-time setup: until the shop has an active manager or owner (someone who can open the back office with a code),
+-- the owner/manager account may set up staff and menu without one.
+create or replace function private.is_store_admin(p_store uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.store_members sm
+    where sm.store_id = p_store and sm.user_id = auth.uid() and sm.role in ('owner','manager'))
+  and (exists (select 1 from private.back_office_access b
+         where b.store_id = p_store and b.user_id = auth.uid() and b.expires_at > now())
+       or not exists (select 1 from public.staff st where st.store_id = p_store and st.active and st.role in ('manager','owner')));
+$$;
+
+create or replace function private.is_store_owner(p_store uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.store_members sm
+    where sm.store_id = p_store and sm.user_id = auth.uid() and sm.role = 'owner')
+  and (exists (select 1 from private.back_office_access b
+         where b.store_id = p_store and b.user_id = auth.uid() and b.expires_at > now() and b.role = 'owner')
+       or not exists (select 1 from public.staff st where st.store_id = p_store and st.active and st.role in ('manager','owner')));
+$$;
+
+create function public.open_back_office(p_token text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_staff record;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  if v_staff.role not in ('manager','owner') then
+    raise exception 'only a manager or the owner can open the back office' using errcode = '42501';
+  end if;
+  insert into private.back_office_access (store_id, user_id, staff_id, role, expires_at)
+  values (v_staff.store_id, auth.uid(), v_staff.staff_id, v_staff.role, now() + interval '2 hours')
+  on conflict (store_id, user_id) do update
+    set staff_id = excluded.staff_id, role = excluded.role, expires_at = excluded.expires_at;
+  insert into public.audit_log (store_id, staff_id, action, entity)
+  values (v_staff.store_id, v_staff.staff_id, 'back_office_opened', 'back_office');
+end $$;
+
+create function public.close_back_office(p_store uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_staff uuid;
+begin
+  delete from private.back_office_access b where b.store_id = p_store and b.user_id = auth.uid()
+  returning b.staff_id into v_staff;
+  if found then
+    insert into public.audit_log (store_id, staff_id, action, entity)
+    values (p_store, v_staff, 'back_office_closed', 'back_office');
+  end if;
+end $$;
+
+create or replace function public.set_ticket_status(p_token text, p_sale uuid, p_status text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_staff record; v_old text; v_no int;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  if v_staff.role not in ('manager','owner') then
+    raise exception 'only a manager can use the kitchen screen' using errcode = '42501';
+  end if;
+  if p_status is null or p_status not in ('new','done','collected') then
+    raise exception 'unknown kitchen status';
+  end if;
+  select k.status, s.order_no into v_old, v_no
+  from public.kitchen_tickets k join public.sales s on s.id = k.sale_id
+  where k.sale_id = p_sale and k.store_id = v_staff.store_id for update of k;
+  if not found then raise exception 'order not found'; end if;
+  if v_old = p_status then return; end if;
+  update public.kitchen_tickets set status = p_status, updated_at = now() where sale_id = p_sale;
+  insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+  values (v_staff.store_id, v_staff.staff_id, 'kitchen_status', 'sale', p_sale::text,
+    jsonb_build_object('order_no', v_no, 'from', v_old, 'to', p_status));
+end $$;
+
+revoke all on function public.open_back_office(text), public.close_back_office(uuid) from public, anon;
+grant execute on function public.open_back_office(text), public.close_back_office(uuid) to authenticated;

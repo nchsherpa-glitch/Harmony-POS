@@ -14,7 +14,7 @@ create function t.store_seqs_once() returns int language sql security definer as
 grant execute on function t.store_seqs_once() to authenticated;
 
 -- Owner: staff and menu.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6'; select t.unlock_all();
 do $$
 declare s uuid := '60000000-0000-0000-0000-000000000006'; cb uuid; g uuid; burger uuid; fries uuid; coke uuid; meal uuid;
 begin
@@ -36,7 +36,7 @@ end $$;
 reset role;
 
 -- Till: a known day of trade.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6'; select t.unlock_all();
 do $$
 declare
   ann uuid := (select v from t.vars where k='z_ann'); bo uuid := (select v from t.vars where k='z_bo');
@@ -66,7 +66,7 @@ insert into public.payments (sale_id, store_id, method, amount_ore, external_ref
 select id, store_id, 'card', total_ore, 'TXZ2' from public.sales where id = (select v from t.vars where k='z_s2')::uuid;
 select private.finish_sale((select v from t.vars where k='z_s2')::uuid, 'paid');
 
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6'; select t.unlock_all();
 do $$
 declare
   ta text := (select v from t.vars where k='z_ta'); tb text := (select v from t.vars where k='z_tb');
@@ -177,7 +177,7 @@ end $$;
 reset role;
 
 -- Owner settings.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6'; select t.unlock_all();
 do $$
 declare s uuid := '60000000-0000-0000-0000-000000000006'; st record;
 begin
@@ -200,7 +200,7 @@ begin
 end $$;
 reset role;
 -- A sale opens the period: now the tax rate is locked, other fields are not.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6'; select t.unlock_all();
 do $$ declare r jsonb; ta text := (select v from t.vars where k='z_ta'); begin
   r := public.create_sale(ta, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', (select v from t.vars where k='z_fries'))));
   perform public.pay_cash(ta, (r->>'sale_id')::uuid, 3000);
@@ -208,10 +208,10 @@ do $$ declare r jsonb; ta text := (select v from t.vars where k='z_ta'); begin
   perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', '60000000-0000-0000-0000-000000000006', 'X', '04:00'), 'only the owner');
 end $$;
 reset role;
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000d6';  -- manager account
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000d6'; select t.unlock_all();  -- manager account
 select t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', '60000000-0000-0000-0000-000000000006', 'X', '03:00'), 'only the owner');
 reset role;
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6'; select t.unlock_all();
 do $$ declare s uuid := '60000000-0000-0000-0000-000000000006'; begin
   perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 12, %L)', s, 'Z Burger', '03:00'), 'right after closing the day');
   perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', s, 'Z Burger', '04:00'), 'right after closing the day');
@@ -224,7 +224,7 @@ end $$;
 reset role;
 
 -- Other people.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1';  -- owner of another shop
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();  -- owner of another shop
 do $$ begin
   if exists (select 1 from public.z_reports where store_id = '60000000-0000-0000-0000-000000000006') then raise exception 'another shop must not see our Z reports'; end if;
   perform t.expect_error(format('select public.z_reprinted(%L)', (select v from t.vars where k='z_z1')), 'not found');

@@ -13,6 +13,19 @@ begin
 end $$;
 grant usage on schema t to authenticated, anon;
 grant execute on function t.expect_error(text, text) to authenticated, anon;
+-- Opens the back office for the current account, as a manager/owner code would (open_back_office).
+create or replace function t.unlock(p_store uuid, p_role text) returns void language sql security definer as $$
+  insert into private.back_office_access (store_id, user_id, staff_id, role, expires_at)
+  values (p_store, auth.uid(), null, p_role, now() + interval '2 hours')
+  on conflict (store_id, user_id) do update set role = excluded.role, expires_at = excluded.expires_at $$;
+grant execute on function t.unlock(uuid, text) to authenticated;
+-- Same for every shop where the current account is owner or manager (used by the older test files).
+create or replace function t.unlock_all() returns void language sql security definer as $$
+  insert into private.back_office_access (store_id, user_id, staff_id, role, expires_at)
+  select sm.store_id, sm.user_id, null, sm.role, now() + interval '2 hours' from public.store_members sm
+  where sm.user_id = auth.uid() and sm.role in ('owner','manager')
+  on conflict (store_id, user_id) do update set role = excluded.role, expires_at = excluded.expires_at $$;
+grant execute on function t.unlock_all() to authenticated;
 
 -- Fixtures (as superuser): one store, accounts with each role, an outsider, and a second store.
 insert into auth.users values
@@ -29,7 +42,7 @@ insert into public.menu_categories (id, store_id, name) values
   ('20000000-0000-0000-0000-0000000000ff','10000000-0000-0000-0000-000000000002','Foreign');
 
 -- ===== Manager builds a menu =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000b';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000b'; select t.unlock_all();
 do $$
 declare s uuid := '10000000-0000-0000-0000-000000000001'; c_burg uuid; c_side uuid; c_meal uuid; g uuid;
         burger uuid; fries uuid; coke uuid; meal uuid; m_cheese uuid; n int;
@@ -84,7 +97,7 @@ end $$;
 reset role;
 
 -- ===== Till account: can read the menu, cannot change it =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000c';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000c'; select t.unlock_all();
 do $$ begin
   if (select count(*) from public.menu_items) <> 4 then raise exception 'till should see the 4 items of its store'; end if;
   if (select count(*) from public.menu_categories) <> 3 then raise exception 'till must not see other stores'' categories'; end if;
@@ -93,7 +106,7 @@ end $$;
 reset role;
 
 -- ===== Outsider (owner of another store): sees nothing, changes nothing =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000d';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000000d'; select t.unlock_all();
 do $$ begin
   if (select count(*) from public.menu_items) <> 0 then raise exception 'outsider must not see the menu'; end if;
   if (select count(*) from public.modifiers) <> 0 then raise exception 'outsider must not see extras'; end if;

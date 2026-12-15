@@ -16,7 +16,7 @@ insert into public.store_members values
   ('30000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-0000000000f1','till', now());
 
 -- Owner builds staff and menu.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();
 do $$
 declare s uuid := '30000000-0000-0000-0000-000000000003'; cb uuid; cs uuid; cm uuid; g uuid; g2 uuid;
         burger uuid; fries uuid; large uuid; coke uuid; shake uuid; meal uuid; cheese uuid;
@@ -51,7 +51,7 @@ end $$;
 reset role;
 
 -- ===== Till account at the counter =====
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();
 do $$
 declare
   ss record; tok text; r jsonb; r2 jsonb; c jsonb; sale uuid; n int;
@@ -161,13 +161,13 @@ end $$;
 reset role;
 
 -- A ticket only works from the account that created it.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();
 do $$ declare ss record; begin
   select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select v from t.vars where k='cashier')::uuid), '123400');
   update t.vars set v = ss.token where k = 'token';
 end $$;
 reset role;
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();
 do $$ begin
   perform t.expect_error(format('select public.create_sale(%L, %L, %L)', (select v from t.vars where k='token'), 'takeaway',
     jsonb_build_array(jsonb_build_object('item_id', (select v from t.vars where k='burger')))), 'PIN sign-in has expired');
@@ -175,7 +175,7 @@ end $$;
 reset role;
 
 -- Outsider sees nothing.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000a9';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000a9'; select t.unlock_all();
 do $$ begin
   if (select count(*) from public.sales) + (select count(*) from public.sale_lines) + (select count(*) from public.payments)
      + (select count(*) from public.kitchen_tickets) <> 0 then raise exception 'outsider must not see sales'; end if;

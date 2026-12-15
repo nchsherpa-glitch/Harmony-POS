@@ -5,20 +5,20 @@ create function t.failed(p_staff uuid) returns int language sql security definer
   $$ select failed_attempts from public.staff where id = p_staff $$;  -- test-only peek at a hidden column
 grant execute on function t.failed(uuid) to authenticated;
 -- The other shop (from 30_kitchen) gets a manager, to prove our refunds can't be approved by another shop's manager.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4'; select t.unlock_all();
 do $$ begin
   insert into t.vars values ('oskar', public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Oskar', 'manager', '444401', true));
 end $$;
 reset role;
 -- Fixtures: a second manager to test the lockout without locking Max, and a paired reader again (40_card removed it).
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();
 do $$ begin
   insert into t.vars values ('mia', public.upsert_staff('30000000-0000-0000-0000-000000000003', null, 'Mia', 'manager', '555500', true));
 end $$;
 reset role;
 insert into public.card_readers (store_id, sumup_reader_id, name) values ('30000000-0000-0000-0000-000000000003', 'rdr_REFUNDTEST', 'Counter');
 
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';  -- till account, Cass signed in
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1'; select t.unlock_all();  -- till account, Cass signed in
 do $$
 declare
   tok text := (select v from t.vars where k='token');
@@ -134,7 +134,7 @@ end $$;
 reset role;
 
 -- Another shop can't refund our orders, even with its own valid PIN sign-in and its own manager.
-set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4';
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4'; select t.unlock_all();
 do $$ declare ss record; olga uuid := (select id from public.staff where display_name = 'Olga'); begin
   select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = olga), '444400');
   perform t.expect_error(format('select public.create_refund(%L, %L, %L, %L, %L, %L, %L)', ss.token, (select v from t.vars where k='cash_sale'),
