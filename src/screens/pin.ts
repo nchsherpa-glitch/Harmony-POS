@@ -1,5 +1,5 @@
-import type { Api, Membership, Staff, StaffSession } from '../api'
-import { canManageStaff, isValidPin, pinResultMessage } from '../logic'
+import type { Api, Membership, StaffSession } from '../api'
+import { canManageStaff, codeResultMessage, isValidCode, isValidPin, pinResultMessage } from '../logic'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
 export interface PinNav {
@@ -11,11 +11,59 @@ export interface PinNav {
   kitchen: (who: StaffSession) => void
 }
 
-export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '') {
-  mount('<div class="card"><p class="hint">Loading staff…</p></div>')
-  let staff: Staff[]
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'enter']
+
+/** A number pad. Calls `submit` with what was typed; `auto` sends by itself once that many digits are in. */
+function numberPad(root: HTMLElement, max: number, minDots: number, submit: (digits: string) => Promise<void>, auto = 0) {
+  let digits = ''
+  let sending = false
+  const dots = root.querySelector('.dots')!
+  const draw = () => {
+    dots.innerHTML = Array.from({ length: Math.max(minDots, digits.length) }, (_, i) =>
+      `<span class="dot ${i < digits.length ? 'on' : ''}"></span>`).join('')
+  }
+  const send = async () => {
+    sending = true
+    const typed = digits
+    digits = ''
+    try { await submit(typed) } finally { sending = false; draw() }
+  }
+  const press = (k: string) => {
+    if (sending) return
+    if (k === 'clear') digits = digits.slice(0, -1)
+    else if (k === 'enter') { void send(); return }
+    else if (digits.length < max) digits += k
+    draw()
+    if (auto && digits.length === auto) void send()
+  }
+  const onKey = (ev: KeyboardEvent) => {
+    if (/^[0-9]$/.test(ev.key)) press(ev.key)
+    else if (ev.key === 'Backspace') press('clear')
+    else if (ev.key === 'Enter') press('enter')
+  }
+  document.addEventListener('keydown', onKey)
+  root.querySelectorAll<HTMLButtonElement>('.pad button').forEach((b) => b.addEventListener('click', () => press(b.dataset.k!)))
+  draw()
+  return () => document.removeEventListener('keydown', onKey)
+}
+
+const padHtml = () => `
+  <div class="dots" aria-label="digits entered"></div>
+  <div class="pad">
+    ${KEYS.map((k) => `<button data-k="${k}" class="${k === 'enter' ? 'enter' : ''}" aria-label="${k}">${
+      k === 'clear' ? '⌫' : k === 'enter' ? 'OK' : k}</button>`).join('')}
+  </div>
+  <div class="msg hidden" role="alert"></div>`
+
+/** First screen: everyone types their own 6-digit code. Cashiers go straight to selling. */
+export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = '') {
+  mount('<div class="card"><p class="hint">Loading…</p></div>')
+  let anyStaff: boolean
+  let withoutCode: { id: string; display_name: string }[]
   try {
-    staff = (await api.listStaff(m.store_id)).filter((s) => s.active)
+    const [staff, todo] = await Promise.all([api.listStaff(m.store_id), api.staffWithoutCode(m.store_id)])
+    anyStaff = staff.some((s) => s.active)
+    withoutCode = todo
   } catch (e) {
     mount('<div class="card narrow"><h1>Problem</h1><div class="msg error"></div></div>')
     showMessage(document.querySelector('.msg'), (e as Error).message)
@@ -23,12 +71,12 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '
   }
 
   const accountCanManage = m.role === 'owner' || m.role === 'manager'
-  if (staff.length === 0) {
+  if (!anyStaff) {
     const root = mount(`
       <div class="card narrow">
         <h1>No staff yet</h1>
         <p class="hint">${accountCanManage
-          ? 'Add yourself and your team, each with their own PIN.'
+          ? 'Add yourself and your team, each with their own 6-digit code.'
           : 'Ask the owner or a manager to add staff.'}</p>
         ${accountCanManage ? '<button class="primary" id="first">Add your first staff member</button>' : ''}
       </div>`)
@@ -36,80 +84,108 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '
     return
   }
 
-  pickName()
+  typeCode()
+
+  function typeCode() {
+    const root = mount(`
+      <div class="card narrow">
+        <h1>Type your code</h1>
+        <p class="hint">Your personal 6-digit code.</p>
+        ${notice ? `<div class="msg error" style="margin:0 0 16px">${esc(notice)}</div>` : ''}
+        ${padHtml()}
+        ${withoutCode.length ? '<button class="link" id="firsttime" style="width:100%;margin-top:8px">First time with codes? Use your name and old PIN</button>' : ''}
+      </div>`)
+    const msg = root.querySelector('.msg[role=alert]')
+    const cleanup = numberPad(root, 6, 6, async (code) => {
+      if (!isValidCode(code)) { showMessage(msg, 'A code is 6 numbers.'); return }
+      hideMessage(msg)
+      try {
+        const r = await api.startSessionByCode(m.store_id, code)
+        if (r.ok) { cleanup(); route(r); return }
+        showMessage(msg, codeResultMessage(r.reason))
+      } catch (e) {
+        showMessage(msg, (e as Error).message)
+      }
+    }, 6)
+    root.querySelector('#firsttime')?.addEventListener('click', () => { cleanup(); pickName() })
+  }
 
   function pickName() {
     const root = mount(`
       <div class="card">
-        <h1>Who's working?</h1>
-        <p class="hint">Tap your name, then enter your PIN.</p>
-        ${notice ? `<div class="msg error" style="margin:0 0 16px">${esc(notice)}</div>` : ''}
+        <button class="link" id="back">← Back to the code screen</button>
+        <h1>First time with codes</h1>
+        <p class="hint">Tap your name, enter your old PIN, then choose your new 6-digit code.</p>
         <div class="names">
-          ${staff.map((s) => `<button class="name-btn" data-id="${esc(s.id)}">${esc(s.display_name)}</button>`).join('')}
+          ${withoutCode.map((s) => `<button class="name-btn" data-id="${esc(s.id)}">${esc(s.display_name)}</button>`).join('')}
         </div>
       </div>`)
+    root.querySelector('#back')!.addEventListener('click', typeCode)
     root.querySelectorAll<HTMLButtonElement>('.name-btn').forEach((b) =>
-      b.addEventListener('click', () => enterPin(staff.find((s) => s.id === b.dataset.id)!)),
-    )
+      b.addEventListener('click', () => oldPin(withoutCode.find((s) => s.id === b.dataset.id)!)))
   }
 
-  function enterPin(person: Staff) {
-    let pin = ''
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'enter']
+  function oldPin(person: { id: string; display_name: string }) {
     const root = mount(`
       <div class="card narrow">
         <button class="link" id="back">← Choose a different name</button>
         <h1>${esc(person.display_name)}</h1>
-        <p class="hint">Enter your 4–6 digit PIN.</p>
-        <div class="dots" aria-label="PIN digits entered"></div>
-        <div class="pad">
-          ${keys.map((k) => `<button data-k="${k}" class="${k === 'enter' ? 'enter' : ''}" aria-label="${k}">${
-            k === 'clear' ? '⌫' : k === 'enter' ? 'OK' : k}</button>`).join('')}
-        </div>
-        <div class="msg hidden" role="alert"></div>
+        <p class="hint">Enter your old PIN.</p>
+        ${padHtml()}
       </div>`)
-    const msg = root.querySelector('.msg')
-    const dots = root.querySelector('.dots')!
-    const draw = () => {
-      dots.innerHTML = Array.from({ length: Math.max(4, pin.length) }, (_, i) =>
-        `<span class="dot ${i < pin.length ? 'on' : ''}"></span>`).join('')
-    }
-    let sending = false
-    const press = async (k: string) => {
-      if (sending) return
-      if (k === 'clear') pin = pin.slice(0, -1)
-      else if (k === 'enter') {
-        if (!isValidPin(pin)) { showMessage(msg, 'A PIN is 4 to 6 numbers.'); return }
-        sending = true
-        hideMessage(msg)
-        try {
-          const r = await api.startStaffSession(person.id, pin)
-          if (r.ok) { cleanup(); welcome(r); return }
-          showMessage(msg, pinResultMessage(r.reason))
-        } catch (e) {
-          showMessage(msg, (e as Error).message)
-        } finally {
-          sending = false
-        }
-        pin = ''
-      } else if (pin.length < 6) pin += k
-      draw()
-    }
-    const onKey = (ev: KeyboardEvent) => {
-      if (/^[0-9]$/.test(ev.key)) press(ev.key)
-      else if (ev.key === 'Backspace') press('clear')
-      else if (ev.key === 'Enter') press('enter')
-    }
-    const cleanup = () => document.removeEventListener('keydown', onKey)
-    document.addEventListener('keydown', onKey)
-    root.querySelectorAll<HTMLButtonElement>('.pad button').forEach((b) =>
-      b.addEventListener('click', () => press(b.dataset.k!)))
+    const msg = root.querySelector('.msg[role=alert]')
+    const cleanup = numberPad(root, 6, 4, async (pin) => {
+      if (!isValidPin(pin)) { showMessage(msg, 'A PIN is 4 to 6 numbers.'); return }
+      hideMessage(msg)
+      try {
+        const r = await api.startStaffSession(person.id, pin)
+        if (r.ok) { cleanup(); chooseCode(r); return }
+        showMessage(msg, r.reason === 'use_code' ? codeResultMessage(r.reason) : pinResultMessage(r.reason))
+      } catch (e) {
+        showMessage(msg, (e as Error).message)
+      }
+    })
     root.querySelector('#back')!.addEventListener('click', () => { cleanup(); pickName() })
-    draw()
   }
 
-  function welcome(r: StaffSession) {
-    const showManage = canManageStaff(r.member_role ?? '')
+  function chooseCode(r: StaffSession) {
+    const root = mount(`
+      <form class="card narrow" id="newcode" novalidate>
+        <h1>Choose your code</h1>
+        <p class="hint">${esc(r.member_name)}, pick 6 numbers that only you know. From now on you sign in with just this code.</p>
+        <label for="code1">New code</label>
+        <input id="code1" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />
+        <label for="code2">Type it again</label>
+        <input id="code2" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />
+        <button class="primary" type="submit" id="savecode">Save my code</button>
+        <div class="msg hidden" role="alert"></div>
+      </form>`)
+    const form = root.querySelector<HTMLFormElement>('#newcode')!
+    const msg = form.querySelector('.msg')
+    form.querySelector<HTMLInputElement>('#code1')!.focus()
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault()
+      const c1 = form.querySelector<HTMLInputElement>('#code1')!.value.trim()
+      const c2 = form.querySelector<HTMLInputElement>('#code2')!.value.trim()
+      if (!isValidCode(c1)) return showMessage(msg, 'A code is 6 numbers.')
+      if (c1 !== c2) return showMessage(msg, 'The two codes are not the same.')
+      const btn = form.querySelector<HTMLButtonElement>('#savecode')!
+      btn.disabled = true
+      try {
+        await api.setOwnCode(r.token!, c1)
+        withoutCode = withoutCode.filter((s) => s.id !== r.member_id)
+        route(r)
+      } catch (e) {
+        showMessage(msg, (e as Error).message)
+      } finally {
+        btn.disabled = false
+      }
+    })
+  }
+
+  /** Cashiers go straight to selling; managers and owners choose. */
+  function route(r: StaffSession) {
+    if (!canManageStaff(r.member_role ?? '')) { nav.sell(r); return }
     const root = mount(`
       <div class="narrow">
         <div class="welcome">
@@ -119,16 +195,16 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '
         </div>
         <button class="primary" id="sell">Start selling</button>
         <button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>
-        ${showManage ? `<button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office</button>
-          ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}` : ''}
+        <button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office</button>
+        ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}
         <button class="link" id="done" style="width:100%;margin-top:8px">Done — next person</button>
       </div>`)
-    root.querySelector('#manage')?.addEventListener('click', () => nav.manageStaff(r))
+    root.querySelector('#manage')!.addEventListener('click', () => nav.manageStaff(r))
     root.querySelector('#sell')!.addEventListener('click', () => nav.sell(r))
     root.querySelector('#kitchen')!.addEventListener('click', () => nav.kitchen(r))
     root.querySelector('#done')!.addEventListener('click', async () => {
       if (r.token) await api.endStaffSession(r.token).catch(() => {})
-      pickName()
+      typeCode()
     })
   }
 }

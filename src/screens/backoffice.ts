@@ -8,7 +8,7 @@ import { reportsScreen } from './reports'
 
 export type OfficeTab = 'staff' | 'menu' | 'card' | 'settings' | 'reports'
 
-/** Manager area: opened with a manager/owner PIN (or first-time setup when there is no staff yet). */
+/** Manager area: opened with a manager/owner code (or first-time setup when there is no staff yet). */
 export function backOffice(api: Api, m: Membership, who: StaffSession | null, back: () => void, tab: OfficeTab = 'staff') {
   const root = mount(`
     <div class="tabs">
@@ -16,9 +16,9 @@ export function backOffice(api: Api, m: Membership, who: StaffSession | null, ba
       <button class="tab ${tab === 'menu' ? 'on' : ''}" data-tab="menu" ${who ? '' : 'disabled title="Add your first staff member first"'}>Menu</button>
       <button class="tab ${tab === 'card' ? 'on' : ''}" data-tab="card" ${who ? '' : 'disabled title="Add your first staff member first"'}>Card reader</button>
       <button class="tab ${tab === 'reports' ? 'on' : ''}" data-tab="reports" ${who ? '' : 'disabled title="Add your first staff member first"'}>Reports</button>
-      ${m.role === 'owner' ? `<button class="tab ${tab === 'settings' ? 'on' : ''}" data-tab="settings">Settings</button>` : ''}
+      ${m.role === 'owner' && (who === null || who.member_role === 'owner') ? `<button class="tab ${tab === 'settings' ? 'on' : ''}" data-tab="settings">Settings</button>` : ''}
       <span class="grow"></span>
-      <button class="link" id="back">← Back to the PIN screen</button>
+      <button class="link" id="back">Done — close back office</button>
     </div>
     <div id="office"></div>`)
   root.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) =>

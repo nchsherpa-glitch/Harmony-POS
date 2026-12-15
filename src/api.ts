@@ -132,15 +132,17 @@ export interface KitchenTicket {
 }
 
 export class SessionExpired extends Error {
-  constructor() { super('Your PIN sign-in has expired. Please enter your PIN again.') }
+  constructor() { super('Your sign-in has expired. Please type your code again.') }
 }
+
+import { backOfficeError } from './logic'
 
 function plain(error: { message?: string; code?: string } | null): Error {
   const msg = error?.message ?? 'Something went wrong.'
   if (/Invalid login credentials/i.test(msg)) return new Error('Email or password is not right.')
   if (/Email not confirmed/i.test(msg)) return new Error('This email is not confirmed yet. Check your inbox, or confirm it in Supabase.')
   if (/fetch|network/i.test(msg)) return new Error('Cannot reach the internet or Supabase. Check your connection.')
-  if (msg === 'not allowed') return new Error('Your account is not allowed to do that.')
+  if (msg === 'not allowed') return new Error(backOfficeError(msg))
   if (/PIN sign-in has expired/.test(msg)) return new SessionExpired()
   return new Error(msg.charAt(0).toUpperCase() + msg.slice(1))
 }

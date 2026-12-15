@@ -161,7 +161,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
         ${approvers.length ? `
           <label for="mgr">Manager or owner</label>
           <select id="mgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(a.role)})</option>`).join('')}</select>
-          <label for="mpin">Their PIN</label>
+          <label for="mpin">Their code</label>
           <input id="mpin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />` :
           '<p class="msg error">There is no manager or owner on the staff list to approve refunds.</p>'}
         <button class="primary" id="go" disabled>Refund</button>
@@ -199,7 +199,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
       const pin = root.querySelector<HTMLInputElement>('#mpin')!.value
       const mgr = root.querySelector<HTMLSelectElement>('#mgr')!.value
       if (reason.length < 3) return showMessage(msg, 'Choose or type a reason for the refund.')
-      if (!/^\d{4,6}$/.test(pin)) return showMessage(msg, 'Ask the manager to type their 4–6 digit PIN.')
+      if (!/^\d{4,6}$/.test(pin)) return showMessage(msg, 'Ask the manager to type their code.')
       const lines = items.filter((i) => (pick.get(i.line_no) ?? 0) > 0).map((i) => ({ line_no: i.line_no, qty: pick.get(i.line_no)! }))
       go.disabled = true; const label = go.textContent; go.textContent = 'Please wait…'
       try {
@@ -207,7 +207,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
         if (!r.ok) {
           root.querySelector<HTMLInputElement>('#mpin')!.value = ''
           showMessage(msg, r.reason === 'not_manager' ? 'Only an active manager or owner can approve refunds.'
-            : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager PIN. Please try again.')
+            : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
         } else {
           return detail(r.refund_id, `Refund #${r.order_no} done: ${method === 'cash' ? 'give back' : 'sent back to the card:'} ${formatKr(r.total_ore)}${method === 'cash' ? ' in cash' : ''}`)
         }

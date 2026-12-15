@@ -208,3 +208,10 @@ describe('code sign-in api', () => {
     await expect(makeApi(db).setOwnCode('tok', '555555')).rejects.toBeInstanceOf(SessionExpired)
   })
 })
+
+describe('back office refusals', () => {
+  it('says the back office closed when the database answers not allowed', async () => {
+    const db: any = { rpc: () => Promise.resolve({ data: null, error: { message: 'not allowed' } }) }
+    await expect(makeApi(db).setItemActive('s1', 'i1', false)).rejects.toThrow('Back office closed — enter a manager code again.')
+  })
+})

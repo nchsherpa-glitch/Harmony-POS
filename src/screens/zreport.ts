@@ -142,7 +142,7 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
               ${approvers.length ? `
                 <label for="mgr">Manager or owner</label>
                 <select id="mgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(a.role)})</option>`).join('')}</select>
-                <label for="mpin">Their PIN</label>
+                <label for="mpin">Their code</label>
                 <input id="mpin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />
                 <button class="primary" id="close">Close day and print Z</button>` :
                 '<p class="msg error">There is no manager or owner on the staff list to approve the closing.</p>'}
@@ -181,7 +181,7 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
       const err = validateClose(check)
       if (err) return showMessage(msg, err)
       const pin = val('mpin')
-      if (!/^\d{4,6}$/.test(pin)) return showMessage(msg, 'Ask the manager to type their 4–6 digit PIN.')
+      if (!/^\d{4,6}$/.test(pin)) return showMessage(msg, 'Ask the manager to type their code.')
       if (!confirm(`Close the day now? Counted ${formatKr(check.counted!)}, to bank ${formatKr(check.bank!)}. This cannot be undone.`)) return
       btn.disabled = true; btn.textContent = 'Please wait…'
       try {
@@ -190,7 +190,7 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
         if (!r.ok) {
           root.querySelector<HTMLInputElement>('#mpin')!.value = ''
           showMessage(msg, r.reason === 'not_manager' ? 'Only an active manager or owner can approve the closing.'
-            : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager PIN. Please try again.')
+            : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
         } else {
           return showZ(r.z_id, `Day closed: Z${r.z_no} is saved.`)
         }

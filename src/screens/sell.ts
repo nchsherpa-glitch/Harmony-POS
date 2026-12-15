@@ -8,7 +8,7 @@ import { ordersScreen } from './orders'
 import { endOfDayScreen } from './zreport'
 
 export interface SellNav {
-  /** Staff ticket expired or staff wants to switch: back to the PIN screen. */
+  /** Staff ticket expired or staff wants to switch: back to the code screen. */
   toPin: (notice?: string) => void
 }
 

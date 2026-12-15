@@ -3,7 +3,7 @@ import { createApi, type Api, type Membership } from './api'
 import { esc, mount } from './ui'
 import { signInScreen } from './screens/signin'
 import { createStoreScreen } from './screens/createStore'
-import { pinScreen } from './screens/pin'
+import { codeScreen } from './screens/pin'
 import { backOffice } from './screens/backoffice'
 import { sellScreen } from './screens/sell'
 import { kitchenScreen } from './screens/kitchen'
@@ -47,8 +47,13 @@ export async function afterSignIn() {
 export function goToPin(notice = '') {
   if (!membership) return
   const m = membership
-  pinScreen(api, m, {
-    manageStaff: (who) => backOffice(api, m, who, () => goToPin()),
+  codeScreen(api, m, {
+    manageStaff: async (who) => {
+      if (who?.token) {
+        try { await api.openBackOffice(who.token) } catch (e) { goToPin((e as Error).message); return }
+      }
+      backOffice(api, m, who, () => { api.closeBackOffice(m.store_id).catch(() => {}); goToPin() })
+    },
     sell: (who) => sellScreen(api, m, who, { toPin: goToPin }),
     kitchen: (who) => kitchenScreen(api, m, who, { toPin: goToPin }),
   }, notice)
