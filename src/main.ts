@@ -16,6 +16,7 @@ function setBar(html: string) {
 }
 
 async function signOut() {
+  if (membership) await api.closeBackOffice(membership.store_id).catch(() => {})
   await api.signOut()
   membership = null
   setBar('')

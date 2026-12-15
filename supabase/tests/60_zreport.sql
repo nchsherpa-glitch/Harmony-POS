@@ -19,7 +19,9 @@ do $$
 declare s uuid := '60000000-0000-0000-0000-000000000006'; cb uuid; g uuid; burger uuid; fries uuid; coke uuid; meal uuid;
 begin
   insert into t.vars values ('z_ann', public.upsert_staff(s, null, 'Ann', 'cashier', '111100', true));
+  perform t.unlock_all();
   insert into t.vars values ('z_bo', public.upsert_staff(s, null, 'Bo', 'manager', '222200', true));
+  perform t.unlock_all();
   cb := public.save_category(s, null, 'Food', 1, true);
   g := public.save_modifier_group(s, null, 'Extras', null, '[{"name":"Cheese","price_ore":500}]');
   burger := public.save_item(s, null, cb, 'Burger', 'item', 6500, true, 1, array[g], null);
@@ -205,7 +207,7 @@ do $$ declare r jsonb; ta text := (select v from t.vars where k='z_ta'); begin
   r := public.create_sale(ta, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', (select v from t.vars where k='z_fries'))));
   perform public.pay_cash(ta, (r->>'sale_id')::uuid, 3000);
   -- the till account is not the owner
-  perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', '60000000-0000-0000-0000-000000000006', 'X', '04:00'), 'only the owner');
+  perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', '60000000-0000-0000-0000-000000000006', 'X', '04:00'), 'not allowed');  -- not even past the back-office check
 end $$;
 reset role;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000d6'; select t.unlock_all();  -- manager account
@@ -228,7 +230,7 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; s
 do $$ begin
   if exists (select 1 from public.z_reports where store_id = '60000000-0000-0000-0000-000000000006') then raise exception 'another shop must not see our Z reports'; end if;
   perform t.expect_error(format('select public.z_reprinted(%L)', (select v from t.vars where k='z_z1')), 'not found');
-  perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', '60000000-0000-0000-0000-000000000006', 'X', '03:00'), 'only the owner');
+  perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', '60000000-0000-0000-0000-000000000006', 'X', '03:00'), 'not allowed');
   perform t.expect_error(format('select public.x_report(%L)', (select v from t.vars where k='z_ta')), 'PIN sign-in has expired');
 end $$;
 reset role;

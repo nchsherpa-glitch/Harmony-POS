@@ -14,17 +14,21 @@ end $$;
 grant usage on schema t to authenticated, anon;
 grant execute on function t.expect_error(text, text) to authenticated, anon;
 -- Opens the back office for the current account, as a manager/owner code would (open_back_office).
+-- The unlock names an active staff member of that role (or any manager/owner); call again after adding staff.
 create or replace function t.unlock(p_store uuid, p_role text) returns void language sql security definer as $$
   insert into private.back_office_access (store_id, user_id, staff_id, role, expires_at)
-  values (p_store, auth.uid(), null, p_role, now() + interval '2 hours')
-  on conflict (store_id, user_id) do update set role = excluded.role, expires_at = excluded.expires_at $$;
+  values (p_store, auth.uid(), (select id from public.staff where store_id = p_store and active and role in ('manager','owner')
+    order by (role = p_role) desc, created_at limit 1), p_role, now() + interval '2 hours')
+  on conflict (store_id, user_id) do update set staff_id = excluded.staff_id, role = excluded.role, expires_at = excluded.expires_at $$;
 grant execute on function t.unlock(uuid, text) to authenticated;
 -- Same for every shop where the current account is owner or manager (used by the older test files).
 create or replace function t.unlock_all() returns void language sql security definer as $$
   insert into private.back_office_access (store_id, user_id, staff_id, role, expires_at)
-  select sm.store_id, sm.user_id, null, sm.role, now() + interval '2 hours' from public.store_members sm
+  select sm.store_id, sm.user_id, (select id from public.staff st where st.store_id = sm.store_id and st.active
+    and st.role in ('manager','owner') order by (st.role = sm.role) desc, st.created_at limit 1), sm.role, now() + interval '2 hours'
+  from public.store_members sm
   where sm.user_id = auth.uid() and sm.role in ('owner','manager')
-  on conflict (store_id, user_id) do update set role = excluded.role, expires_at = excluded.expires_at $$;
+  on conflict (store_id, user_id) do update set staff_id = excluded.staff_id, role = excluded.role, expires_at = excluded.expires_at $$;
 grant execute on function t.unlock_all() to authenticated;
 
 -- Fixtures (as superuser): one store, accounts with each role, an outsider, and a second store.

@@ -215,3 +215,16 @@ describe('back office refusals', () => {
     await expect(makeApi(db).setItemActive('s1', 'i1', false)).rejects.toThrow('Back office closed — enter a manager code again.')
   })
 })
+
+describe('codes that are taken', () => {
+  const answer = (data: unknown) => makeApi({ rpc: () => Promise.resolve({ data, error: null }) } as any)
+  it('says the code is taken when saving staff saved nothing', async () => {
+    await expect(answer(null).saveStaff({ p_store: 's1', p_staff: null, p_name: 'Gus', p_role: 'cashier', p_pin: '222222', p_active: true }))
+      .rejects.toThrow('That code is already taken.')
+  })
+  it('says the code is taken, or the till is paused, when choosing your own code', async () => {
+    await expect(answer('taken').setOwnCode('tok', '222222')).rejects.toThrow('That code is already taken.')
+    await expect(answer('paused').setOwnCode('tok', '222222')).rejects.toThrow(/Too many wrong codes/)
+    await expect(answer('ok').setOwnCode('tok', '555555')).resolves.toBeUndefined()
+  })
+})

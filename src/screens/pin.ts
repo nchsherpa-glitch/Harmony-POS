@@ -59,10 +59,12 @@ const padHtml = () => `
 export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = '') {
   mount('<div class="card"><p class="hint">Loading…</p></div>')
   let anyStaff: boolean
+  let anyManager: boolean
   let withoutCode: { id: string; display_name: string }[]
   try {
     const [staff, todo] = await Promise.all([api.listStaff(m.store_id), api.staffWithoutCode(m.store_id)])
     anyStaff = staff.some((s) => s.active)
+    anyManager = staff.some((s) => s.active && (s.role === 'manager' || s.role === 'owner'))
     withoutCode = todo
   } catch (e) {
     mount('<div class="card narrow"><h1>Problem</h1><div class="msg error"></div></div>')
@@ -93,6 +95,7 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
         <p class="hint">Your personal 6-digit code.</p>
         ${notice ? `<div class="msg error" style="margin:0 0 16px">${esc(notice)}</div>` : ''}
         ${padHtml()}
+        ${!anyManager && accountCanManage ? '<button class="link" id="setup" style="width:100%;margin-top:8px">Finish setup: add a manager or owner in the back office</button>' : ''}
         ${withoutCode.length ? '<button class="link" id="firsttime" style="width:100%;margin-top:8px">First time with codes? Use your name and old PIN</button>' : ''}
       </div>`)
     const msg = root.querySelector('.msg[role=alert]')
@@ -108,6 +111,7 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
       }
     }, 6)
     root.querySelector('#firsttime')?.addEventListener('click', () => { cleanup(); pickName() })
+    root.querySelector('#setup')?.addEventListener('click', () => { cleanup(); nav.manageStaff(null) })
   }
 
   function pickName() {

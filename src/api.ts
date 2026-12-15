@@ -135,7 +135,7 @@ export class SessionExpired extends Error {
   constructor() { super('Your sign-in has expired. Please type your code again.') }
 }
 
-import { backOfficeError } from './logic'
+import { backOfficeError, codeResultMessage } from './logic'
 
 function plain(error: { message?: string; code?: string } | null): Error {
   const msg = error?.message ?? 'Something went wrong.'
@@ -197,6 +197,7 @@ export function makeApi(db: SupabaseClient) {
     async saveStaff(args: ReturnType<typeof import('./logic').staffPayload>): Promise<string> {
       const { data, error } = await db.rpc('upsert_staff', args)
       if (error) throw plain(error)
+      if (!data) throw new Error('That code is already taken.')  // nothing was saved
       return data as string
     },
     async getMenu(storeId: string): Promise<Menu> {
@@ -253,8 +254,10 @@ export function makeApi(db: SupabaseClient) {
       return (data ?? []) as { id: string; display_name: string }[]
     },
     async setOwnCode(token: string, code: string) {
-      const { error } = await db.rpc('set_own_code', { p_token: token, p_code: code })
+      const { data, error } = await db.rpc('set_own_code', { p_token: token, p_code: code })
       if (error) throw plain(error)
+      if (data === 'taken') throw new Error('That code is already taken.')
+      if (data === 'paused') throw new Error(codeResultMessage('paused'))
     },
     async openBackOffice(token: string) {
       const { error } = await db.rpc('open_back_office', { p_token: token })

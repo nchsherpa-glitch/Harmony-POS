@@ -5,7 +5,9 @@ import { busy, esc, mount as mountApp, showMessage } from '../ui'
 const mount = (html: string) => mountApp(html, 'office')
 
 export async function staffScreen(api: Api, m: Membership, who: StaffSession | null) {
-  const isOwnerAccount = m.role === 'owner'
+  // Owner-only parts (add account, owner role) need the owner's code, or a shop with no owner on the staff list yet.
+  const isOwnerAccount = () => m.role === 'owner' &&
+    (who === null || who.member_role === 'owner' || !staff.some((s) => s.active && s.role === 'owner'))
   let staff: Staff[] = []
 
   async function load() {
@@ -44,7 +46,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
         </table>` : '<p class="hint">No staff yet.</p>'}
         <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
       </div>
-      ${isOwnerAccount ? `
+      ${isOwnerAccount() ? `
       <div class="space"></div>
       <form class="card" id="member">
         <h2>Add an account by email</h2>
@@ -75,7 +77,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
   }
 
   function edit(person: Staff | null) {
-    const roles = ['cashier', 'manager', ...(isOwnerAccount || person?.role === 'owner' ? ['owner'] : [])]
+    const roles = ['cashier', 'manager', ...(isOwnerAccount() || person?.role === 'owner' ? ['owner'] : [])]
     const root = mount(`
       <form class="card narrow" id="edit" novalidate>
         <h1>${person ? 'Edit ' + esc(person.display_name) : 'Add staff'}</h1>
