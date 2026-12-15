@@ -31,7 +31,7 @@ checked in Supabase and pushed to GitHub (`nchsherpa-glitch/Harmony-POS`).
 - Eat in and takeaway are taxed the same in Denmark; the tag is for the kitchen and reports.
 
 ## Approaches (chosen: A)
-- **A (chosen): server-checked sales.** The app never writes sales tables directly. Postgres functions (security definer, same style as step 1) recalculate every price from the menu, assign order numbers, and record payments. SumUp is called only from Supabase **Edge Functions** holding the SumUp key as an Edge Function secret; a webhook marks the card payment paid.
+- **A (chosen): server-checked sales.** The app never writes sales tables directly. Postgres functions (security definer, same style as step 1) recalculate every price from the menu, assign order numbers, and record payments. SumUp is called only by the database itself (pgsql-http extension in a locked `private_net` schema), with the SumUp key and merchant code kept in the **Supabase Vault** (typed in by the owner in the dashboard). The till polls; a card payment only counts once SumUp's own transaction record confirms it for the exact amount. *(Changed in step 5, approved by the owner: an Edge Function would have needed the service_role key to record results safely, and SumUp's webhook is not signed.)*
 - B: buy a certified Danish till — rejected by the owner (wants own system).
 - C: app calls SumUp directly — rejected: the secret key would be inside the app.
 

@@ -1,8 +1,9 @@
-import { SessionExpired, type Api, type CreatedSale, type Membership, type Menu, type MenuItem, type StaffSession, type StoreSettings } from '../api'
+import { SessionExpired, type Api, type CardStatus, type CreatedSale, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type StaffSession, type StoreSettings } from '../api'
 import { basketTotals, describeLine, lineUnitOre, toSalePayload, type BasketChoice, type BasketLine } from '../basket'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
 import { receiptScreen } from './receipt'
+import { cardPayment } from './card'
 
 export interface SellNav {
   /** Staff ticket expired or staff wants to switch: back to the PIN screen. */
@@ -15,6 +16,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   const token = who.token!
   let menu: Menu
   let settings: StoreSettings
+  let card: CardStatus | null = null
+  let openCards: OpenCardAttempt[] = []
   let basket: BasketLine[] = []
   let dine: Dine = 'takeaway'
   let currentCat: string | null = null
@@ -23,6 +26,11 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   mount('<div class="card"><p class="hint">Loading menu…</p></div>')
   try {
     ;[menu, settings] = await Promise.all([api.getMenu(m.store_id), api.getSettings(m.store_id)])
+    // Card payments are optional: if they are not set up (or can't be checked), the till still sells for cash.
+    ;[card, openCards] = await Promise.all([
+      api.cardStatus(m.store_id).catch(() => null),
+      api.openCardAttempts(m.store_id).catch(() => []),
+    ])
   } catch (e) {
     mount('<div class="card narrow"><h1>Problem</h1><div class="msg error"></div><button class="link" id="back">← Back</button></div>')
     showMessage(document.querySelector('.msg'), (e as Error).message)
@@ -67,6 +75,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           </div>
         </section>
         <aside class="sell-basket card">
+          ${openCards.map((a) => `<div class="msg error open-card">Card payment for order #${a.order_no} (${formatKr(a.amount_ore)}) was not finished.
+            <button class="link" data-resume="${esc(a.id)}">Check it now</button></div>`).join('')}
           <h2>Order</h2>
           <div class="seg">
             <button class="${dine === 'takeaway' ? 'on' : ''}" data-dine="takeaway">Takeaway</button>
@@ -90,7 +100,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           <div class="muted" style="text-align:right">incl. moms ${formatKr(totals.vat_ore)}</div>
           <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
           <button class="primary" id="cash" ${basket.length ? '' : 'disabled'}>Cash</button>
-          <button class="secondary" style="width:100%;margin-top:10px" disabled title="Comes in step 5">Card (coming soon)</button>
+          <button class="secondary" id="card" style="width:100%;margin-top:10px" ${basket.length && cardReady() ? '' : 'disabled'}>Card</button>
+          ${cardReady() ? '' : '<div class="hint" style="text-align:center;margin-top:4px">Card: no reader set up yet (Back office → Card reader)</div>'}
           ${basket.length ? '<button class="link" id="clear" style="width:100%;margin-top:6px">Clear order</button>' : ''}
         </aside>
       </div>`)
@@ -116,7 +127,10 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         draw()
       }))
     root.querySelector('#clear')?.addEventListener('click', () => { basket = []; draw() })
-    root.querySelector('#cash')?.addEventListener('click', cashPayment)
+    root.querySelector('#cash')?.addEventListener('click', () => pay('cash'))
+    root.querySelector('#card')?.addEventListener('click', () => pay('card'))
+    root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach((b) =>
+      b.addEventListener('click', () => resumeCard(openCards.find((a) => a.id === b.dataset.resume)!)))
   }
 
   function add(line: Omit<BasketLine, 'key' | 'qty'>) {
@@ -223,9 +237,12 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     show()
   }
 
-  // ---------------- Cash ----------------
-  async function cashPayment() {
-    const box = openModal('<h2>Cash</h2><p class="hint">Saving the order…</p><div class="msg hidden" role="alert"></div>')
+  // ---------------- Paying ----------------
+  const cardReady = () => !!(card && card.key_set && card.merchant_set && card.reader_id)
+
+  /** Saves the order on the server (which works out the real total), then takes cash or card. */
+  async function pay(kind: 'cash' | 'card') {
+    const box = openModal(`<h2>${kind === 'cash' ? 'Cash' : 'Card'}</h2><p class="hint">Saving the order…</p><div class="msg hidden" role="alert"></div>`)
     let sale: CreatedSale
     try {
       sale = await api.createSale(token, dine, toSalePayload(basket))
@@ -236,12 +253,43 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       return
     }
     const shown = basketTotals(basket, menu, settings.tax_rate).total_ore
+    const changed = shown !== sale.total_ore
+    if (kind === 'cash') cashBox(box, sale, changed)
+    else cardBox(box, sale, changed)
+  }
+
+  /** After a paid order: clear the basket and show the receipt. */
+  function paidDone(saleId: string, clearBasket = true) {
+    closeModal()
+    if (clearBasket) { basket = []; dine = 'takeaway'; currentCat = visibleCats[0]?.id ?? null }
+    receiptScreen(api, m, saleId, who.member_name ?? '', settings, () => draw())
+  }
+
+  function cardBox(box: HTMLElement, sale: CreatedSale, changed: boolean, resumeAttempt?: string, clearBasket = true) {
+    cardPayment({
+      api, token, sale, box, resumeAttempt,
+      paid: () => { openCards = openCards.filter((a) => a.sale_id !== sale.sale_id); paidDone(sale.sale_id, clearBasket) },
+      payCash: () => cashBox(box, sale, changed, clearBasket),
+      orderCancelled: () => { openCards = openCards.filter((a) => a.sale_id !== sale.sale_id); closeModal(); draw() },
+      close: () => { closeModal(); draw() },
+      expired: (e) => { closeModal(); nav.toPin(e.message) },
+    })
+    if (changed) box.insertAdjacentHTML('afterbegin', '<div class="msg error">The menu changed since the order was started; this is the correct total.</div>')
+  }
+
+  /** A card payment started earlier whose result this till never saw. The basket is left alone. */
+  function resumeCard(a: OpenCardAttempt) {
+    const box = openModal('')
+    cardBox(box, { sale_id: a.sale_id, order_no: a.order_no, total_ore: a.amount_ore, vat_ore: 0 }, false, a.id, false)
+  }
+
+  function cashBox(box: HTMLElement, sale: CreatedSale, changed: boolean, clearBasket = true) {
     const total = sale.total_ore
     const quick = [...new Set([total, ...[5000, 10000, 20000, 50000, 100000].filter((v) => v > total)].slice(0, 5))]
     box.innerHTML = `
-      <div class="muted">Order #${sale.order_no} · ${dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</div>
+      <div class="muted">Order #${sale.order_no}${clearBasket ? ` · ${dine === 'eat_in' ? 'Eat in' : 'Takeaway'}` : ''}</div>
       <h2>Cash</h2>
-      ${shown !== total ? '<div class="msg error">The menu changed since the order was started; this is the correct total.</div>' : ''}
+      ${changed ? '<div class="msg error">The menu changed since the order was started; this is the correct total.</div>' : ''}
       <div class="total-row big"><span>To pay</span><span>${formatKr(total)}</span></div>
       <label for="given">Cash given (kr)</label>
       <input id="given" inputmode="decimal" autocomplete="off" placeholder="${(total / 100).toFixed(2).replace('.', ',')}" />
@@ -268,6 +316,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     box.querySelector('#cancel')!.addEventListener('click', async () => {
       // The unpaid order is recorded as cancelled (never deleted), so the basket stays for another try.
       try { await api.cancelSale(token, sale.sale_id) } catch (e) { return handleError(e, msg) }
+      openCards = openCards.filter((a) => a.sale_id !== sale.sale_id)
       closeModal(); draw()
     })
     payBtn.addEventListener('click', async () => {
@@ -280,11 +329,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         payBtn.disabled = false; payBtn.textContent = 'Confirm payment'
         return handleError(e, msg)
       }
-      closeModal()
-      basket = []
-      dine = 'takeaway'
-      currentCat = visibleCats[0]?.id ?? null
-      receiptScreen(api, m, sale.sale_id, who.member_name ?? '', settings, () => draw())
+      openCards = openCards.filter((a) => a.sale_id !== sale.sale_id)
+      paidDone(sale.sale_id, clearBasket)
     })
     input.focus()
   }

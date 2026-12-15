@@ -1,0 +1,4 @@
+# LOCAL TEST STAND-IN for the pgsql-http extension. Never installed on the real project.
+comment = 'fake http: plays back scripted responses and logs requests'
+default_version = '1.6'
+relocatable = false

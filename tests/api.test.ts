@@ -109,3 +109,33 @@ describe('kitchen api', () => {
     expect(calls[0]).toEqual(['set_ticket_status', { p_token: 'tok', p_sale: 'sale1', p_status: 'done' }])
   })
 })
+
+describe('card api', () => {
+  it('sends only ids to the card functions, never amounts or SumUp keys', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: { attempt_id: 'a1', status: 'pending', message: '' }, error: null }) } }
+    const api = makeApi(db)
+    await api.cardStart('tok', 'sale1')
+    await api.cardCheck('tok', 'a1')
+    await api.cardCancel('tok', 'a1')
+    await api.pairReader('s1', ' abcd1234 ', ' Counter ')
+    expect(calls).toEqual([
+      ['card_start', { p_token: 'tok', p_sale: 'sale1' }],
+      ['card_check', { p_token: 'tok', p_attempt: 'a1' }],
+      ['card_cancel', { p_token: 'tok', p_attempt: 'a1' }],
+      ['card_pair_reader', { p_store: 's1', p_code: 'abcd1234', p_name: 'Counter' }],
+    ])
+  })
+  it('reads unfinished card payments with explicit columns', async () => {
+    const log: string[] = []
+    const q: any = {
+      select(c: string) { log.push('select:' + c); return q },
+      eq(c: string, v: string) { log.push(`eq:${c}=${v}`); return q },
+      order() { return Promise.resolve({ data: [{ id: 'a', sale_id: 's', amount_ore: 6500, created_at: 'x', sales: { order_no: 4 } }], error: null }) },
+    }
+    const r = await makeApi({ from: () => q } as any).openCardAttempts('s1')
+    expect(log.join()).not.toMatch(/\*/)
+    expect(log).toContain('eq:status=pending')
+    expect(r).toEqual([{ id: 'a', sale_id: 's', amount_ore: 6500, created_at: 'x', order_no: 4 }])
+  })
+})

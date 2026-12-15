@@ -205,3 +205,15 @@ main:has(.sell), main:has(.receipt-page) { max-width: 1200px; }
 .k-collected { background: var(--cobalt); color: #fff; }
 .k-undo { font-size: 14px; }
 @media (max-width: 820px) { .kitchen-cols { grid-template-columns: 1fr; } }
+
+/* ---------- Card payments ---------- */
+.card-wait { text-align: center; padding: 10px 0 4px; }
+.card-ask { font-size: 20px; font-weight: 600; margin: 12px 0 4px; }
+.spinner { width: 44px; height: 44px; margin: 6px auto; border-radius: 50%; border: 5px solid #e3ebf7; border-top-color: var(--cobalt); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.open-card { margin: 0 0 12px; font-size: 14px; }
+.checklist { list-style: none; padding: 0; margin: 12px 0; }
+.checklist li { padding: 6px 0; font-size: 16px; }
+.check { display: inline-block; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; font-weight: 800; margin-right: 8px; }
+.check.ok { background: var(--lime); color: var(--ink); }
+.check.no { background: #fde2e2; color: var(--danger); }

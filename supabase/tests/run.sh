@@ -3,6 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PGHOST=${PGHOST:-/tmp/harmony-pg} PGUSER=${PGUSER:-postgres}
+# The real project has the pgsql-http extension; locally a stand-in with scripted answers takes its place.
+share=$(pg_config --sharedir)/extension
+if [ ! -f "$share/http.control" ] || grep -q "LOCAL TEST STAND-IN" "$share/http.control"; then cp supabase/tests/fake_http/http.control supabase/tests/fake_http/http--1.6.sql "$share/"; fi
 dropdb --if-exists harmony_test >/dev/null 2>&1 || true
 createdb harmony_test
 psql -q -v ON_ERROR_STOP=1 -d harmony_test -f supabase/tests/00_stub_supabase.sql >/dev/null

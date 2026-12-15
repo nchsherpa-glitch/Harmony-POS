@@ -15,3 +15,7 @@ grant usage on schema extensions to authenticated, anon;
 grant usage on schema public to authenticated, anon;
 -- Supabase's live-updates channel list.
 create publication supabase_realtime;
+-- Supabase Vault stand-in: secrets the owner types into the dashboard.
+create schema vault;
+create table vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text);
+create view vault.decrypted_secrets as select id, name, secret as decrypted_secret from vault.secrets;

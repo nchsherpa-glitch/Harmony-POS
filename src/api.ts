@@ -59,12 +59,18 @@ export interface SaleLine {
   line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra'
   slot_name: string | null; name: string; qty: number; unit_price_ore: number; line_total_ore: number
 }
-export interface Payment { method: 'cash' | 'card'; amount_ore: number; tendered_ore: number | null; change_ore: number | null }
+export interface Payment { method: 'cash' | 'card'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null }
 export interface SaleRecord {
   id: string; order_no: number; business_day: string; dine: 'eat_in' | 'takeaway'; status: string
   total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
   lines: SaleLine[]; payments: Payment[]
 }
+
+export interface CardStatus { key_set: boolean; merchant_set: boolean; reader_id: string | null; reader_name: string | null }
+export type CardState = 'pending' | 'successful' | 'failed' | 'cancelled'
+export interface CardStarted { attempt_id: string; status: CardState; message: string }
+export interface CardChecked { status: CardState; sale_id: string; transaction_code?: string | null; mismatch?: boolean }
+export interface OpenCardAttempt { id: string; sale_id: string; amount_ore: number; created_at: string; order_no: number }
 
 export type KitchenStatus = 'new' | 'done' | 'collected'
 export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'>
@@ -208,12 +214,55 @@ export function makeApi(db: SupabaseClient) {
       const [s, l, p] = await Promise.all([
         db.from('sales').select('id, order_no, business_day, dine, status, total_ore, vat_rate, vat_ore, created_at, finished_at, staff_id').eq('id', saleId).limit(1),
         db.from('sale_lines').select('line_no, parent_line_no, line_type, slot_name, name, qty, unit_price_ore, line_total_ore').eq('sale_id', saleId).order('line_no'),
-        db.from('payments').select('method, amount_ore, tendered_ore, change_ore').eq('sale_id', saleId).order('created_at'),
+        db.from('payments').select('method, amount_ore, tendered_ore, change_ore, external_ref').eq('sale_id', saleId).order('created_at'),
       ])
       for (const r of [s, l, p]) if (r.error) throw plain(r.error)
       const sale = (s.data as any[])?.[0]
       if (!sale) throw new Error('Receipt not found.')
       return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[] }
+    },
+    // ---------- Card payments (SumUp). The SumUp key never comes near the app: the database talks to SumUp. ----------
+    async cardStatus(storeId: string): Promise<CardStatus> {
+      const { data, error } = await db.rpc('card_status', { p_store: storeId })
+      if (error) throw plain(error)
+      return data as CardStatus
+    },
+    async pairReader(storeId: string, code: string, name: string): Promise<string> {
+      const { data, error } = await db.rpc('card_pair_reader', { p_store: storeId, p_code: code.trim(), p_name: name.trim() })
+      if (error) throw plain(error)
+      return data as string
+    },
+    async removeReader(storeId: string, readerId: string) {
+      const { error } = await db.rpc('card_remove_reader', { p_store: storeId, p_reader: readerId })
+      if (error) throw plain(error)
+    },
+    async cardStart(token: string, saleId: string): Promise<CardStarted> {
+      const { data, error } = await db.rpc('card_start', { p_token: token, p_sale: saleId })
+      if (error) throw plain(error)
+      return data as CardStarted
+    },
+    async cardCheck(token: string, attemptId: string): Promise<CardChecked> {
+      const { data, error } = await db.rpc('card_check', { p_token: token, p_attempt: attemptId })
+      if (error) throw plain(error)
+      return data as CardChecked
+    },
+    async cardCancel(token: string, attemptId: string) {
+      const { error } = await db.rpc('card_cancel', { p_token: token, p_attempt: attemptId })
+      if (error) throw plain(error)
+    },
+    /** Card payments that were started but whose result the till never saw (for example the till was closed). */
+    async openCardAttempts(storeId: string): Promise<OpenCardAttempt[]> {
+      const { data, error } = await db
+        .from('card_attempts')
+        .select('id, sale_id, amount_ore, created_at, sales(order_no)')
+        .eq('store_id', storeId)
+        .eq('status', 'pending')
+        .order('created_at')
+      if (error) throw plain(error)
+      return ((data ?? []) as any[]).map((r) => {
+        const sale = Array.isArray(r.sales) ? r.sales[0] : r.sales
+        return { id: r.id, sale_id: r.sale_id, amount_ore: r.amount_ore, created_at: r.created_at, order_no: sale?.order_no ?? 0 }
+      })
     },
     // ---------- Kitchen ----------
     /** Orders still in the kitchen ("new") or waiting at the counter ("done"), paid since `sinceIso`, oldest first. */

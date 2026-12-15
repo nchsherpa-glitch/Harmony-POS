@@ -28,7 +28,8 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
       <div class="r-line"><span>Heraf moms ${String(sale.vat_rate).replace('.', ',')}%</span><span>${formatKr(sale.vat_ore)}</span></div>
       ${cash ? `<div class="r-line"><span>Cash given</span><span>${formatKr(cash.tendered_ore ?? cash.amount_ore)}</span></div>
                 <div class="r-line"><span>Change</span><span>${formatKr(cash.change_ore ?? 0)}</span></div>` : ''}
-      ${sale.payments.filter((p) => p.method === 'card').map((p) => `<div class="r-line"><span>Card</span><span>${formatKr(p.amount_ore)}</span></div>`).join('')}
+      ${sale.payments.filter((p) => p.method === 'card').map((p) => `<div class="r-line"><span>Card</span><span>${formatKr(p.amount_ore)}</span></div>
+        ${p.external_ref ? `<div class="r-line r-small"><span>SumUp ref. ${esc(p.external_ref)}</span><span></span></div>` : ''}`).join('')}
       ${sale.status !== 'paid' ? `<div class="r-center r-warn">${sale.status === 'cancelled' ? 'CANCELLED — NOT PAID' : 'NOT PAID'}</div>` : ''}
       <hr />
       ${settings.receipt_footer ? `<div class="r-center r-pre">${esc(settings.receipt_footer)}</div>` : ''}
