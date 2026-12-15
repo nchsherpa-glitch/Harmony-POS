@@ -274,3 +274,125 @@ end $$;
 set role anon;
 select t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', 'x', gen_random_uuid(), 'HGC-2222-2222'), 'permission denied');
 reset role;
+
+-- ===== Task 3: refunds and reports with gift cards =====
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000095a';
+do $$
+declare s uuid := '95000000-0000-0000-0000-000000000095'; c uuid;
+begin
+  perform t.unlock(s, 'manager');
+  c := (select id from public.menu_categories where store_id = s limit 1);
+  insert into t.vars values ('g_six', public.save_item(s, null, c, 'Six', 'item', 6000, true, 3, null, null));
+  insert into t.vars values ('g_four', public.save_item(s, null, c, 'Four', 'item', 4000, true, 4, null, null));
+end $$;
+reset role;
+create function t.refund(p_sale uuid, p_lines jsonb, p_method text default 'cash') returns jsonb language sql as $$
+  select public.create_refund(t.gtok(), p_sale, p_lines, 'Customer changed mind', p_method, t.v('g_mgr')::uuid, '252525') $$;
+create function t.back(p_refund uuid) returns text[] language sql stable as $$
+  select array_agg(p.method || ':' || coalesce(gc.code_last4, '-') || ':' || p.amount_ore order by p.method <> 'giftcard', p.amount_ore desc)
+  from public.payments p left join public.gift_cards gc on gc.id::text = p.external_ref and p.method = 'giftcard'
+  where p.sale_id = p_refund $$;
+create function t.bal(p_code text) returns int language sql stable as $$
+  select (public.check_gift_card(t.gtok(), p_code)->>'balance_ore')::int $$;
+create function t.last4(p_code text) returns text language sql immutable as $$ select right(p_code, 4) $$;
+grant execute on function t.refund(uuid, jsonb, text), t.back(uuid), t.bal(text), t.last4(text) to authenticated;
+
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000095b';
+do $$
+declare tok text := t.gtok(); a text; b text; o uuid; r jsonb; n int; bc uuid; rf uuid;
+begin
+  -- 100 kr order paid with card A 30 + card B 50 + cash 20; refund everything: B 50, A 30, cash 20.
+  a := t.sell_card(3000); b := t.sell_card(5000);
+  o := t.order('g_six', 'g_four');
+  perform public.pay_giftcard(tok, o, a); perform public.pay_giftcard(tok, o, b); perform public.pay_cash(tok, o, 2000);
+  r := t.refund(o, '[{"line_no":1,"qty":1},{"line_no":2,"qty":1}]');
+  if not (r->>'ok')::boolean or (r->>'total_ore')::int <> 10000 then raise exception 'full refund failed: %', r; end if;
+  if t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(b) || ':5000', 'giftcard:' || t.last4(a) || ':3000', 'cash:-:2000']
+    then raise exception 'full refund went back wrong: %', t.back((r->>'refund_id')::uuid); end if;
+  if t.bal(a) <> 3000 or t.bal(b) <> 5000 then raise exception 'cards not refilled'; end if;
+  if (select vat_ore from public.sales where id = (r->>'refund_id')::uuid) <> 2000 then raise exception 'refund moms wrong'; end if;
+
+  -- Same order, refunded in two goes: 60 kr → B 50, A 10; then 40 kr → A 20, cash 20.
+  a := t.sell_card(3000); b := t.sell_card(5000);
+  o := t.order('g_six', 'g_four');
+  perform public.pay_giftcard(tok, o, a); perform public.pay_giftcard(tok, o, b); perform public.pay_cash(tok, o, 2000);
+  r := t.refund(o, '[{"line_no":1,"qty":1}]');
+  if t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(b) || ':5000', 'giftcard:' || t.last4(a) || ':1000']
+    then raise exception 'part refund 1 wrong: %', t.back((r->>'refund_id')::uuid); end if;
+  r := t.refund(o, '[{"line_no":2,"qty":1}]');
+  if t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(a) || ':2000', 'cash:-:2000']
+    then raise exception 'part refund 2 wrong: %', t.back((r->>'refund_id')::uuid); end if;
+  if (select count(*) from public.gift_card_moves m join public.gift_cards g on g.id = m.card_id
+      where m.kind = 'refund' and g.code_last4 in (t.last4(a), t.last4(b))) <> 3 then raise exception 'refund moves missing'; end if;
+
+  -- Paid only with a gift card, money back "to card": all of it goes onto the gift card, SumUp is not asked.
+  a := t.sell_card(5000);
+  o := t.order('g_four');
+  perform public.pay_giftcard(tok, o, a);
+  n := (select count(*) from t.calls());
+  r := t.refund(o, '[{"line_no":1,"qty":1}]', 'card');
+  if not (r->>'ok')::boolean or t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(a) || ':4000'] then raise exception 'card-method refund wrong: %', r; end if;
+  if (select count(*) from t.calls()) <> n then raise exception 'SumUp asked for nothing'; end if;
+  if t.bal(a) <> 5000 then raise exception 'card not refilled'; end if;
+
+  -- An unspent gift card bought for 200 kr: refunded in cash, switched off, balance 0.
+  b := t.sell_card(20000);
+  bc := (public.check_gift_card(tok, b)->>'card_id')::uuid;
+  r := t.refund((select sold_sale_id from public.gift_cards where id = bc), '[{"line_no":1,"qty":1}]');
+  rf := (r->>'refund_id')::uuid;
+  if t.back(rf) <> array['cash:-:20000'] then raise exception 'card refund wrong: %', t.back(rf); end if;
+  if (select vat_ore from public.sales where id = rf) <> 0 then raise exception 'gift card refund has moms'; end if;
+  if public.check_gift_card(tok, b)->>'reason' <> 'off' then raise exception 'refunded card still usable'; end if;
+  if (select sum(amount_ore) from public.gift_card_moves where card_id = bc) <> 0 or (select active from public.gift_cards where id = bc) then raise exception 'card not voided'; end if;
+  if not exists (select 1 from public.gift_card_moves where card_id = bc and kind = 'void' and amount_ore = -20000 and sale_id = rf) then raise exception 'no void move'; end if;
+
+  -- A gift card that has been spent can't be refunded.
+  b := t.sell_card(10000);
+  bc := (public.check_gift_card(tok, b)->>'card_id')::uuid;
+  o := t.order('g_coke');
+  perform public.pay_giftcard(tok, o, b);
+  perform t.expect_error(format('select t.refund(%L, %L)', (select sold_sale_id from public.gift_cards where id = bc), '[{"line_no":1,"qty":1}]'),
+    'that gift card has already been used, so it can''t be refunded');
+
+  -- Food + gift card on one order, both refunded: moms only on the food.
+  r := public.create_sale(tok, 'takeaway', jsonb_build_array(t.food('g_burger'), t.card(10000)));
+  perform public.pay_cash(tok, (r->>'sale_id')::uuid, 16500);
+  r := t.refund((r->>'sale_id')::uuid, '[{"line_no":1,"qty":1},{"line_no":2,"qty":1}]');
+  if (select total_ore || '/' || vat_ore from public.sales where id = (r->>'refund_id')::uuid) <> '16500/1300' then raise exception 'mixed refund wrong'; end if;
+end $$;
+
+-- Reports keep gift cards apart: sales are food only, the gift card block adds up.
+do $$
+declare x jsonb; rep jsonb; s uuid := '95000000-0000-0000-0000-000000000095';
+  food_sales int; food_refunds int; sold int; sold_n int; ref_n int; ref_amt int; redeemed int; returned int;
+begin
+  x := public.x_report(t.v('g_mtok')); rep := x->'report';
+  select coalesce(sum(s2.total_ore - coalesce((select sum(l.line_total_ore) from public.sale_lines l where l.sale_id = s2.id and l.line_type = 'giftcard'), 0)), 0)
+    into food_sales from public.sales s2 where s2.store_id = s and s2.status = 'paid' and s2.kind = 'sale';
+  select coalesce(sum(s2.total_ore - coalesce((select sum(l.line_total_ore) from public.sale_lines l where l.sale_id = s2.id and l.line_type = 'giftcard'), 0)), 0)
+    into food_refunds from public.sales s2 where s2.store_id = s and s2.status = 'paid' and s2.kind = 'refund';
+  select count(*), coalesce(sum(l.line_total_ore), 0) into sold_n, sold from public.sale_lines l join public.sales s2 on s2.id = l.sale_id
+    where s2.store_id = s and s2.status = 'paid' and s2.kind = 'sale' and l.line_type = 'giftcard';
+  select count(*), coalesce(sum(l.line_total_ore), 0) into ref_n, ref_amt from public.sale_lines l join public.sales s2 on s2.id = l.sale_id
+    where s2.store_id = s and s2.status = 'paid' and s2.kind = 'refund' and l.line_type = 'giftcard';
+  select coalesce(sum(p.amount_ore) filter (where s2.kind = 'sale'), 0), coalesce(sum(p.amount_ore) filter (where s2.kind = 'refund'), 0)
+    into redeemed, returned from public.payments p join public.sales s2 on s2.id = p.sale_id
+    where s2.store_id = s and s2.status = 'paid' and p.method = 'giftcard';
+  if (rep #>> '{sales,total_ore}')::int <> food_sales then raise exception 'sales not food only: % vs %', rep -> 'sales', food_sales; end if;
+  if (rep #>> '{refunds,total_ore}')::int <> food_refunds then raise exception 'refunds not food only'; end if;
+  if (rep ->> 'net_ore')::int <> food_sales - food_refunds then raise exception 'net wrong'; end if;
+  if (rep #>> '{dine,takeaway_ore}')::int <> food_sales - food_refunds then raise exception 'dine not food only'; end if;
+  if rep -> 'gift_cards' <> jsonb_build_object('sold_count', sold_n, 'sold_ore', sold, 'refunded_count', ref_n, 'refunded_ore', ref_amt,
+       'redeemed_ore', redeemed, 'returned_ore', returned) then raise exception 'gift card block wrong: %', rep -> 'gift_cards'; end if;
+  if (rep #>> '{methods,giftcard_in_ore}')::int <> redeemed or (rep #>> '{methods,giftcard_out_ore}')::int <> returned then raise exception 'methods wrong'; end if;
+  if exists (select 1 from jsonb_array_elements(rep -> 'items') i where i ->> 'line_type' = 'giftcard') then raise exception 'gift cards in items'; end if;
+  if (rep #>> '{taken,sales_ore}')::int is distinct from food_sales + sold then raise exception 'taken block wrong: %', rep -> 'taken'; end if;
+  if sold_n < 5 or ref_n <> 2 or returned = 0 then raise exception 'test did not cover enough: % % %', sold_n, ref_n, returned; end if;
+  if (select sum((v ->> 'net_ex_vat_ore')::int + (v ->> 'net_vat_ore')::int) from jsonb_array_elements(rep -> 'vat') v) <> food_sales - food_refunds
+    then raise exception 'moms block not food only'; end if;
+end $$;
+reset role;
+do $$ begin
+  if exists (select 1 from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
+    then raise exception 'hash mismatch after refunds'; end if;
+end $$;

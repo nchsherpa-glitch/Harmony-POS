@@ -518,3 +518,312 @@ end $$;
 revoke all on function private.still_to_pay(uuid) from public, anon, authenticated;
 revoke all on function public.pay_giftcard(text, uuid, text) from public, anon;
 grant execute on function public.pay_giftcard(text, uuid, text) to authenticated;
+
+-- ===== 10. Refunds: food money goes back onto the gift cards that paid for it, newest first; the rest by the chosen way.
+-- A sold gift card can be refunded only while unused; it is then emptied and switched off. Moms only on the food part.
+create or replace function public.create_refund(p_token text, p_sale uuid, p_lines jsonb, p_reason text, p_method text,
+                                     p_manager uuid, p_manager_pin text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_staff record; v_orig record; v_mgr record; v_req jsonb; v_line record; v_done int; v_qty int; v_seen int[] := '{}';
+  v_out jsonb := '[]'::jsonb; v_map jsonb; n int := 0; d record; v_total int; v_vat int; v_day date; v_no int; v_refund uuid;
+  v_card record; v_res record; v_card_left int; v_ext text; v_ddone int; v_share jsonb := '{}'::jsonb;
+  v_gc_lines int[] := '{}'; v_gc record; v_food int; v_rest int; v_back jsonb := '[]'::jsonb; v_take int; v_left int; m record;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  p_reason := trim(coalesce(p_reason, ''));
+  if length(p_reason) < 3 or length(p_reason) > 200 then raise exception 'give a short reason for the refund'; end if;
+  if p_method is null or p_method not in ('cash', 'card') then raise exception 'choose how the money goes back: cash or card'; end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'choose what to refund';
+  end if;
+  if jsonb_array_length(p_lines) > 100 then raise exception 'too many lines'; end if;
+
+  select s.id, s.store_id, s.kind, s.status, s.dine, s.vat_rate, s.order_no, s.business_day into v_orig from public.sales s
+  where s.id = p_sale and s.store_id = v_staff.store_id for update;  -- one refund of the same order at a time
+  if not found then raise exception 'order not found'; end if;
+  if v_orig.kind <> 'sale' or v_orig.status <> 'paid' then raise exception 'only a paid sale can be refunded'; end if;
+
+  -- What may still be refunded, per top-level line.
+  for v_req in select * from jsonb_array_elements(p_lines) loop
+    v_qty := (v_req ->> 'qty')::int;
+    select l.line_no, l.qty, l.discount_ore, l.line_type into v_line from public.sale_lines l
+    where l.sale_id = p_sale and l.line_no = (v_req ->> 'line_no')::int and l.parent_line_no is null;
+    if not found then raise exception 'that item is not part of this order'; end if;
+    if v_line.line_no = any(v_seen) then raise exception 'the same item was chosen twice'; end if;
+    v_seen := v_seen || v_line.line_no;
+    select coalesce(sum((x ->> 'qty')::int), 0), coalesce(sum((x ->> 'discount_ore')::int), 0) into v_done, v_ddone
+    from public.refunds r, jsonb_array_elements(r.lines) x
+    where r.original_sale_id = p_sale and (x ->> 'line_no')::int = v_line.line_no;
+    if v_qty is null or v_qty < 1 or v_qty > v_line.qty - v_done then
+      raise exception 'only % of that item can still be refunded', v_line.qty - v_done;
+    end if;
+    -- A sold gift card goes back only while nobody has paid with it; it is then switched off.
+    if v_line.line_type = 'giftcard' then
+      select g.id into v_gc from public.gift_cards g where g.sold_sale_id = p_sale and g.sold_line_no = v_line.line_no for update;
+      if exists (select 1 from public.gift_card_moves mv where mv.card_id = v_gc.id and mv.kind = 'redeem') then
+        raise exception 'that gift card has already been used, so it can''t be refunded';
+      end if;
+      v_gc_lines := v_gc_lines || v_line.line_no;
+    end if;
+    -- This line's share of the discounts goes back with it: counted on everything refunded so far, so the
+    -- refunds of a line always add up to exactly what was paid for it.
+    v_share := v_share || jsonb_build_object(v_line.line_no::text,
+      round(v_line.discount_ore * (v_done + v_qty)::numeric / v_line.qty)::int - v_ddone);
+  end loop;
+
+
+  -- Approval: a manager or owner of this store, with their PIN. A wrong PIN is answered, not raised, so it still counts.
+  if not exists (select 1 from public.staff st where st.id = p_manager and st.store_id = v_staff.store_id and st.active
+                 and st.role in ('manager', 'owner')) then
+    return jsonb_build_object('ok', false, 'reason', 'not_manager');
+  end if;
+  select * into v_mgr from public.verify_pin(p_manager, p_manager_pin);
+  if not v_mgr.ok then return jsonb_build_object('ok', false, 'reason', v_mgr.reason); end if;
+
+  -- Copy each chosen line with everything under it (extras, meal parts), at the original prices.
+  for v_req in select * from jsonb_array_elements(p_lines) loop
+    v_qty := (v_req ->> 'qty')::int;
+    v_map := '{}'::jsonb;
+    for d in
+      with recursive t as (
+        select l.* from public.sale_lines l where l.sale_id = p_sale and l.line_no = (v_req ->> 'line_no')::int
+        union all
+        select l.* from public.sale_lines l join t on l.sale_id = p_sale and l.parent_line_no = t.line_no
+      ) select * from t order by line_no
+    loop
+      n := n + 1;
+      v_map := v_map || jsonb_build_object(d.line_no::text, n);
+      v_out := v_out || jsonb_build_object('line_no', n, 'parent_line_no', (v_map ->> d.parent_line_no::text)::int,
+        'line_type', d.line_type, 'item_id', d.item_id, 'modifier_id', d.modifier_id, 'slot_name', d.slot_name, 'name', d.name,
+        'qty', v_qty, 'unit_price_ore', d.unit_price_ore, 'line_total_ore', d.unit_price_ore * v_qty,
+        'discount_ore', case when d.parent_line_no is null then (v_share ->> d.line_no::text)::int else 0 end);
+    end loop;
+  end loop;
+
+  select coalesce(sum((l ->> 'line_total_ore')::int - (l ->> 'discount_ore')::int), 0) into v_total from jsonb_array_elements(v_out) l;
+  if v_total <= 0 and p_method = 'card' then raise exception 'there is no money to send back to the card'; end if;
+  -- Gift card value bought is not food: no moms on it, and it never goes back onto a gift card.
+  select coalesce(sum((l ->> 'line_total_ore')::int), 0) into v_food from jsonb_array_elements(v_out) l where l ->> 'line_type' = 'giftcard';
+  v_food := v_total - v_food;
+  v_vat := round(v_food * v_orig.vat_rate / (100 + v_orig.vat_rate));
+  -- Food money goes back onto the gift cards that paid for it first, newest first, each up to what it paid and
+  -- has not had back yet. Only the rest goes back by p_method.
+  v_rest := v_total;
+  for m in select mv.card_id, -mv.amount_ore as paid, g.code_last4 from public.gift_card_moves mv join public.gift_cards g on g.id = mv.card_id
+           where mv.sale_id = p_sale and mv.kind = 'redeem' order by mv.seq desc loop
+    exit when v_food <= 0;
+    select m.paid - coalesce(sum(p.amount_ore), 0) into v_left from public.payments p join public.sales s on s.id = p.sale_id
+    where s.refers_to = p_sale and s.kind = 'refund' and p.method = 'giftcard' and p.external_ref = m.card_id::text;
+    v_take := least(v_left, v_food);
+    continue when v_take <= 0;
+    v_back := v_back || jsonb_build_object('card_id', m.card_id, 'last4', m.code_last4, 'amount_ore', v_take);
+    v_food := v_food - v_take;
+    v_rest := v_rest - v_take;
+  end loop;
+
+  if p_method = 'card' and v_rest > 0 then
+    select c.sumup_transaction_id, c.transaction_code, c.amount_ore into v_card from public.card_attempts c
+    where c.sale_id = p_sale and c.status = 'successful';
+    if not found or v_card.sumup_transaction_id is null then
+      raise exception 'this order was not paid by card through the till, so the money can''t go back to a card; choose cash';
+    end if;
+    v_ext := v_card.transaction_code;
+    select v_card.amount_ore - coalesce(sum(p.amount_ore), 0) into v_card_left
+    from public.payments p join public.sales s on s.id = p.sale_id
+    where s.refers_to = p_sale and s.kind = 'refund' and p.method = 'card';
+    if v_rest > v_card_left then raise exception 'that is more than is left on the card payment'; end if;
+  end if;
+
+  v_day := private.business_day_at(v_staff.store_id, now());
+  insert into public.order_counters (store_id, business_day, last_no) values (v_staff.store_id, v_day, 1)
+  on conflict (store_id, business_day) do update set last_no = public.order_counters.last_no + 1
+  returning last_no into v_no;
+
+  insert into public.sales (store_id, business_day, order_no, kind, refers_to, staff_id, user_id, dine, total_ore, vat_rate, vat_ore)
+  values (v_staff.store_id, v_day, v_no, 'refund', p_sale, v_staff.staff_id, auth.uid(), v_orig.dine, v_total, v_orig.vat_rate, v_vat)
+  returning id into v_refund;
+  insert into public.sale_lines (sale_id, store_id, line_no, parent_line_no, line_type, item_id, modifier_id, slot_name, name, qty,
+    unit_price_ore, line_total_ore, discount_ore)
+  select v_refund, v_staff.store_id, r.line_no, r.parent_line_no, r.line_type, r.item_id, r.modifier_id, r.slot_name, r.name, r.qty,
+    r.unit_price_ore, r.line_total_ore, r.discount_ore
+  from jsonb_to_recordset(v_out) as r(line_no int, parent_line_no int, line_type text, item_id uuid, modifier_id uuid,
+    slot_name text, name text, qty int, unit_price_ore int, line_total_ore int, discount_ore int);
+  insert into public.payments (sale_id, store_id, method, amount_ore, external_ref)
+  select v_refund, v_staff.store_id, 'giftcard', (g ->> 'amount_ore')::int, g ->> 'card_id' from jsonb_array_elements(v_back) g;
+  insert into public.gift_card_moves (card_id, store_id, sale_id, amount_ore, kind)
+  select (g ->> 'card_id')::uuid, v_staff.store_id, v_refund, (g ->> 'amount_ore')::int, 'refund' from jsonb_array_elements(v_back) g;
+  if v_rest > 0 or jsonb_array_length(v_back) = 0 then
+    insert into public.payments (sale_id, store_id, method, amount_ore, external_ref)
+    values (v_refund, v_staff.store_id, p_method, v_rest, v_ext);
+    v_back := v_back || jsonb_build_object('method', p_method, 'amount_ore', v_rest);
+  end if;
+  -- Sold gift cards that came back: what is on them is taken off, and they are switched off.
+  for v_gc in select g.id from public.gift_cards g where g.sold_sale_id = p_sale and g.sold_line_no = any(v_gc_lines) loop
+    v_left := private.gift_card_balance(v_gc.id);
+    if v_left <> 0 then
+      insert into public.gift_card_moves (card_id, store_id, sale_id, amount_ore, kind) values (v_gc.id, v_staff.store_id, v_refund, -v_left, 'void');
+    end if;
+    update public.gift_cards set active = false where id = v_gc.id;
+  end loop;
+  perform private.finish_sale(v_refund, 'paid');
+  insert into public.refunds (sale_id, original_sale_id, store_id, reason, approved_by, lines)
+  select v_refund, p_sale, v_staff.store_id, p_reason, p_manager,
+         jsonb_agg(jsonb_build_object('line_no', (x ->> 'line_no')::int, 'qty', (x ->> 'qty')::int,
+           'discount_ore', (v_share ->> (x ->> 'line_no'))::int)) from jsonb_array_elements(p_lines) x;
+  insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+  values (v_staff.store_id, v_staff.staff_id, 'refund', 'sale', v_refund::text,
+    jsonb_build_object('order_no', v_no, 'original_order_no', v_orig.order_no, 'original_business_day', v_orig.business_day,
+      'total_ore', v_total, 'method', p_method, 'to_gift_cards_ore', v_total - v_rest, 'approved_by', p_manager, 'reason', p_reason));
+
+  -- Last step, so that if SumUp says no, nothing above is kept.
+  if p_method = 'card' and v_rest > 0 then
+    if v_card.sumup_transaction_id !~ '^[A-Za-z0-9-]{1,64}$' then raise exception 'unexpected SumUp payment id'; end if;
+    select * into v_res from private.sumup('POST', '/v0.1/me/refund/' || v_card.sumup_transaction_id,
+      jsonb_build_object('amount', round(v_rest / 100.0, 2)));
+    if v_res.status not between 200 and 299 then
+      raise exception 'SumUp did not make the card refund, so nothing was recorded: %', private.sumup_reason(v_res.status, v_res.body);
+    end if;
+  end if;
+
+  return jsonb_build_object('ok', true, 'refund_id', v_refund, 'order_no', v_no, 'total_ore', v_total, 'back', v_back);
+end $$;
+
+-- ===== 11. Reports: sales, refunds, net, moms, dine and staff are food only; gift cards get their own block.
+-- 'taken' (all money, gift cards included) feeds the running grand totals, which keep their old meaning.
+create or replace function private.period_report(p_store uuid, p_from bigint, p_to bigint) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  with s as (
+    select * from public.sales x where x.store_id = p_store and x.chain_seq between p_from and p_to
+  ), paid as (
+    select x.*, case when x.kind = 'refund' then -1 else 1 end as sign,
+      x.total_ore - coalesce((select sum(l.line_total_ore) from public.sale_lines l where l.sale_id = x.id and l.line_type = 'giftcard'), 0)::int as food_ore
+    from s x where x.status = 'paid'
+  )
+  select jsonb_build_object(
+    'seq', jsonb_build_object('from', p_from, 'to', p_to),
+    'sales', (select jsonb_build_object('count', count(*), 'total_ore', coalesce(sum(food_ore), 0), 'vat_ore', coalesce(sum(vat_ore), 0))
+              from paid where kind = 'sale'),
+    'refunds', (select jsonb_build_object('count', count(*), 'total_ore', coalesce(sum(food_ore), 0), 'vat_ore', coalesce(sum(vat_ore), 0))
+                from paid where kind = 'refund'),
+    'taken', (select jsonb_build_object('sales_ore', coalesce(sum(total_ore) filter (where kind = 'sale'), 0),
+                                        'refunds_ore', coalesce(sum(total_ore) filter (where kind = 'refund'), 0)) from paid),
+    'net_ore', (select coalesce(sum(sign * food_ore), 0) from paid),
+    'vat', (select coalesce(jsonb_agg(v order by v ->> 'rate'), '[]'::jsonb) from (
+              select jsonb_build_object('rate', vat_rate,
+                'sales_vat_ore', coalesce(sum(vat_ore) filter (where kind = 'sale'), 0),
+                'refund_vat_ore', coalesce(sum(vat_ore) filter (where kind = 'refund'), 0),
+                'net_vat_ore', sum(sign * vat_ore),
+                'net_ex_vat_ore', sum(sign * (food_ore - vat_ore))) v
+              from paid group by vat_rate) q),
+    'methods', (select jsonb_build_object(
+                  'cash_in_ore', coalesce(sum(p.amount_ore) filter (where p.method = 'cash' and x.kind = 'sale'), 0),
+                  'cash_out_ore', coalesce(sum(p.amount_ore) filter (where p.method = 'cash' and x.kind = 'refund'), 0),
+                  'card_in_ore', coalesce(sum(p.amount_ore) filter (where p.method = 'card' and x.kind = 'sale'), 0),
+                  'card_out_ore', coalesce(sum(p.amount_ore) filter (where p.method = 'card' and x.kind = 'refund'), 0),
+                  'giftcard_in_ore', coalesce(sum(p.amount_ore) filter (where p.method = 'giftcard' and x.kind = 'sale'), 0),
+                  'giftcard_out_ore', coalesce(sum(p.amount_ore) filter (where p.method = 'giftcard' and x.kind = 'refund'), 0))
+                from paid x join public.payments p on p.sale_id = x.id),
+    'dine', (select jsonb_build_object('eat_in_ore', coalesce(sum(sign * food_ore) filter (where dine = 'eat_in'), 0),
+                                       'takeaway_ore', coalesce(sum(sign * food_ore) filter (where dine = 'takeaway'), 0)) from paid),
+    'staff', (select coalesce(jsonb_agg(v order by v ->> 'name'), '[]'::jsonb) from (
+                select jsonb_build_object('staff_id', st.id, 'name', st.display_name,
+                  'sales_count', count(*) filter (where x.kind = 'sale'),
+                  'sales_ore', coalesce(sum(x.food_ore) filter (where x.kind = 'sale'), 0),
+                  'refunds_count', count(*) filter (where x.kind = 'refund'),
+                  'refunds_ore', coalesce(sum(x.food_ore) filter (where x.kind = 'refund'), 0)) v
+                from paid x join public.staff st on st.id = x.staff_id group by st.id, st.display_name) q),
+    'items', (select coalesce(jsonb_agg(v order by (v ->> 'qty')::int desc, v ->> 'name', v ->> 'line_type'), '[]'::jsonb) from (
+                select jsonb_build_object('name', l.name, 'line_type', l.line_type,
+                  'qty', sum(x.sign * l.qty), 'amount_ore', sum(x.sign * l.line_total_ore)) v
+                from paid x join public.sale_lines l on l.sale_id = x.id
+                where l.line_type <> 'giftcard'
+                group by l.name, l.line_type
+                having sum(x.sign * l.qty) <> 0 or sum(x.sign * l.line_total_ore) <> 0) q),
+    'discounts', (select jsonb_build_object(
+        'count', count(*), 'amount_ore', coalesce(sum(d.amount_ore), 0),
+        'refunded_ore', (select coalesce(sum(l.discount_ore), 0) from paid x join public.sale_lines l on l.sale_id = x.id where x.kind = 'refund'),
+        'by_name', (select coalesce(jsonb_agg(v order by v ->> 'source', v ->> 'name'), '[]'::jsonb) from (
+            select jsonb_build_object('name', case when d2.source = 'custom' then 'Custom' else d2.name end, 'source', d2.source,
+              'count', count(*), 'amount_ore', sum(d2.amount_ore)) v
+            from paid x2 join public.sale_discounts d2 on d2.sale_id = x2.id
+            group by d2.source, case when d2.source = 'custom' then 'Custom' else d2.name end) q),
+        'by_staff', (select coalesce(jsonb_agg(v order by v ->> 'name'), '[]'::jsonb) from (
+            select jsonb_build_object('staff_id', st.id, 'name', st.display_name, 'count', count(*), 'amount_ore', sum(d3.amount_ore)) v
+            from paid x3 join public.sale_discounts d3 on d3.sale_id = x3.id join public.staff st on st.id = x3.staff_id
+            group by st.id, st.display_name) q))
+      from paid x join public.sale_discounts d on d.sale_id = x.id),
+    'gift_cards', (select jsonb_build_object(
+        'sold_count', count(*) filter (where x.kind = 'sale'),
+        'sold_ore', coalesce(sum(l.line_total_ore) filter (where x.kind = 'sale'), 0),
+        'refunded_count', count(*) filter (where x.kind = 'refund'),
+        'refunded_ore', coalesce(sum(l.line_total_ore) filter (where x.kind = 'refund'), 0),
+        'redeemed_ore', (select coalesce(sum(p.amount_ore), 0) from paid x2 join public.payments p on p.sale_id = x2.id
+                         where p.method = 'giftcard' and x2.kind = 'sale'),
+        'returned_ore', (select coalesce(sum(p.amount_ore), 0) from paid x2 join public.payments p on p.sale_id = x2.id
+                         where p.method = 'giftcard' and x2.kind = 'refund'))
+      from paid x join public.sale_lines l on l.sale_id = x.id where l.line_type = 'giftcard'),
+    'cancelled', (select jsonb_build_object('count', count(*), 'total_ore', coalesce(sum(total_ore), 0)) from s where status = 'cancelled'),
+    'first', (select jsonb_build_object('business_day', business_day, 'order_no', order_no) from s order by chain_seq limit 1),
+    'last', (select jsonb_build_object('business_day', business_day, 'order_no', order_no) from s order by chain_seq desc limit 1)
+  );
+$$;
+
+-- Same as before; the grand totals add up money taken (food and gift cards), as they always have.
+create or replace function public.close_day(p_token text, p_counted_ore int, p_to_bank_ore int, p_reason text,
+                                 p_manager uuid, p_manager_pin text, p_starting_ore int) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_staff record; v_p record; v_rep jsonb; v_mgr record; v_first boolean; v_open int; v_expected int; v_diff int;
+  v_start timestamptz; v_now timestamptz := now(); v_id uuid; v_no int; v_z public.z_reports;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  perform 1 from public.stores st where st.id = v_staff.store_id for update;  -- same lock as finishing a sale: nothing slips between
+  if exists (select 1 from public.sales s where s.store_id = v_staff.store_id and s.status = 'pending') then
+    raise exception 'finish or cancel the open orders first';
+  end if;
+  select * into v_p from private.open_period(v_staff.store_id);
+  v_first := (v_p.last_z).id is null;
+  if v_first and p_starting_ore is null then raise exception 'enter the starting cash (what was in the drawer when the till started)'; end if;
+  if p_counted_ore is null or p_to_bank_ore is null
+     or p_counted_ore not between 0 and 100000000 or p_to_bank_ore not between 0 and 100000000
+     or (v_first and p_starting_ore not between 0 and 100000000) then
+    raise exception 'amounts must be between 0 and 1.000.000 kr.';
+  end if;
+  if p_to_bank_ore > p_counted_ore then raise exception 'more to the bank than is in the drawer'; end if;
+
+  v_rep := private.period_report(v_staff.store_id, v_p.from_seq, v_p.to_seq);
+  v_open := case when v_first then p_starting_ore else (v_p.last_z).next_opening_ore end;
+  v_expected := v_open + (v_rep #>> '{methods,cash_in_ore}')::int - (v_rep #>> '{methods,cash_out_ore}')::int;
+  v_diff := p_counted_ore - v_expected;
+  p_reason := nullif(trim(coalesce(p_reason, '')), '');
+  if v_diff <> 0 and coalesce(length(p_reason), 0) < 3 then
+    raise exception 'write why the cash is %', case when v_diff < 0 then 'short' else 'over' end;
+  end if;
+  if length(p_reason) > 300 then raise exception 'the reason is too long'; end if;
+
+  if not exists (select 1 from public.staff st where st.id = p_manager and st.store_id = v_staff.store_id and st.active
+                 and st.role in ('manager', 'owner')) then
+    return jsonb_build_object('ok', false, 'reason', 'not_manager');
+  end if;
+  select * into v_mgr from public.verify_pin(p_manager, p_manager_pin);
+  if not v_mgr.ok then return jsonb_build_object('ok', false, 'reason', v_mgr.reason); end if;
+
+  v_start := coalesce((v_p.last_z).period_end,
+    (select min(s.created_at) from public.sales s where s.store_id = v_staff.store_id and s.chain_seq >= v_p.from_seq), v_now);
+  v_no := coalesce((v_p.last_z).z_no, 0) + 1;
+  v_z := row(gen_random_uuid(), v_staff.store_id, v_no, v_p.from_seq, v_p.to_seq, v_start, v_now, v_staff.staff_id, p_manager,
+    v_open, v_expected, p_counted_ore, v_diff, p_reason, p_to_bank_ore, p_counted_ore - p_to_bank_ore,
+    coalesce((v_p.last_z).grand_sales_ore, 0) + coalesce(v_rep #>> '{taken,sales_ore}', v_rep #>> '{sales,total_ore}')::bigint,
+    coalesce((v_p.last_z).grand_refunds_ore, 0) + coalesce(v_rep #>> '{taken,refunds_ore}', v_rep #>> '{refunds,total_ore}')::bigint,
+    v_rep, v_now, (v_p.last_z).hash, null)::public.z_reports;
+  v_z.hash := private.z_hash(v_z);
+  insert into public.z_reports select (v_z).*;
+  v_id := v_z.id;
+
+  insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+  values (v_staff.store_id, v_staff.staff_id, 'z_report', 'z_report', v_id::text,
+    jsonb_build_object('z_no', v_no, 'net_ore', v_rep -> 'net_ore', 'counted_ore', p_counted_ore, 'difference_ore', v_diff,
+      'to_bank_ore', p_to_bank_ore, 'approved_by', p_manager, 'reason', p_reason));
+  return jsonb_build_object('ok', true, 'z_id', v_id, 'z_no', v_no);
+end $$;

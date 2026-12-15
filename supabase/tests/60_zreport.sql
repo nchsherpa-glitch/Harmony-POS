@@ -96,7 +96,7 @@ begin
   if rep->'sales' <> '{"count":3,"total_ore":29900,"vat_ore":5980}' then raise exception 'sales: %', rep->'sales'; end if;
   if rep->'refunds' <> '{"count":1,"total_ore":7000,"vat_ore":1400}' then raise exception 'refunds: %', rep->'refunds'; end if;
   if (rep->>'net_ore')::int <> 22900 then raise exception 'net: %', rep->'net_ore'; end if;
-  if rep->'methods' <> '{"cash_in_ore":20000,"cash_out_ore":7000,"card_in_ore":9900,"card_out_ore":0}' then raise exception 'methods: %', rep->'methods'; end if;
+  if rep->'methods' <> '{"cash_in_ore":20000,"cash_out_ore":7000,"card_in_ore":9900,"card_out_ore":0,"giftcard_in_ore":0,"giftcard_out_ore":0}' then raise exception 'methods: %', rep->'methods'; end if;
   if rep->'dine' <> '{"eat_in_ore":10000,"takeaway_ore":12900}' then raise exception 'dine: %', rep->'dine'; end if;
   if rep->'vat'->0->>'net_vat_ore' <> '4580' or rep->'vat'->0->>'net_ex_vat_ore' <> '18320' then raise exception 'vat: %', rep->'vat'; end if;
   if rep->'cancelled' <> '{"count":1,"total_ore":3000}' then raise exception 'cancelled: %', rep->'cancelled'; end if;
