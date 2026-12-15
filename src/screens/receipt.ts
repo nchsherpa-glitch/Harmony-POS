@@ -5,7 +5,10 @@ import { esc, mount, showMessage } from '../ui'
 const when = (iso: string) =>
   new Intl.DateTimeFormat('da-DK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Copenhagen' }).format(new Date(iso))
 
-export function receiptHtml(sale: SaleRecord, storeName: string, staffName: string, settings: StoreSettings): string {
+/** `refundOf`: for a refund, the original order's number (and day) it belongs to. */
+export function receiptHtml(sale: SaleRecord, storeName: string, staffName: string, settings: StoreSettings,
+                            refundOf?: { order_no: number; business_day: string }): string {
+  const isRefund = sale.kind === 'refund'
   const children = (no: number) => sale.lines.filter((l) => l.parent_line_no === no)
   const lineHtml = (l: SaleLine, depth: number): string => {
     const label = l.line_type === 'choice' ? `${l.slot_name}: ${l.name}` : l.line_type === 'extra' ? `+ ${l.name}` : `${l.qty} × ${l.name}`
@@ -18,17 +21,20 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
     <div class="receipt" id="receipt">
       <div class="r-center"><b class="r-store">${esc(storeName)}</b></div>
       ${settings.receipt_header ? `<div class="r-center r-pre">${esc(settings.receipt_header)}</div>` : ''}
+      ${isRefund ? `<div class="r-center r-refund">REFUND · KREDITNOTA</div>` : ''}
       <div class="r-order">#${sale.order_no}</div>
+      ${isRefund && refundOf ? `<div class="r-center">for order #${refundOf.order_no} of ${esc(refundOf.business_day)}</div>` : ''}
       <div class="r-center">${sale.dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</div>
       <div class="r-meta"><span>${esc(when(sale.finished_at ?? sale.created_at))}</span><span>Served by ${esc(staffName)}</span></div>
       <hr />
       ${sale.lines.filter((l) => l.parent_line_no === null).map((l) => lineHtml(l, 0)).join('')}
       <hr />
-      <div class="r-line r-total"><span>Total</span><span>${formatKr(sale.total_ore)}</span></div>
+      <div class="r-line r-total"><span>${isRefund ? 'Refunded' : 'Total'}</span><span>${isRefund ? '−' : ''}${formatKr(sale.total_ore)}</span></div>
       <div class="r-line"><span>Heraf moms ${String(sale.vat_rate).replace('.', ',')}%</span><span>${formatKr(sale.vat_ore)}</span></div>
-      ${cash ? `<div class="r-line"><span>Cash given</span><span>${formatKr(cash.tendered_ore ?? cash.amount_ore)}</span></div>
+      ${cash && isRefund ? `<div class="r-line"><span>Cash back</span><span>${formatKr(cash.amount_ore)}</span></div>` : ''}
+      ${cash && !isRefund ? `<div class="r-line"><span>Cash given</span><span>${formatKr(cash.tendered_ore ?? cash.amount_ore)}</span></div>
                 <div class="r-line"><span>Change</span><span>${formatKr(cash.change_ore ?? 0)}</span></div>` : ''}
-      ${sale.payments.filter((p) => p.method === 'card').map((p) => `<div class="r-line"><span>Card</span><span>${formatKr(p.amount_ore)}</span></div>
+      ${sale.payments.filter((p) => p.method === 'card').map((p) => `<div class="r-line"><span>${isRefund ? 'Back to card' : 'Card'}</span><span>${formatKr(p.amount_ore)}</span></div>
         ${p.external_ref ? `<div class="r-line r-small"><span>SumUp ref. ${esc(p.external_ref)}</span><span></span></div>` : ''}`).join('')}
       ${sale.status !== 'paid' ? `<div class="r-center r-warn">${sale.status === 'cancelled' ? 'CANCELLED — NOT PAID' : 'NOT PAID'}</div>` : ''}
       <hr />

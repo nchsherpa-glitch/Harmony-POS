@@ -217,3 +217,20 @@ main:has(.sell), main:has(.receipt-page) { max-width: 1200px; }
 .check { display: inline-block; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; font-weight: 800; margin-right: 8px; }
 .check.ok { background: var(--lime); color: var(--ink); }
 .check.no { background: #fde2e2; color: var(--danger); }
+.r-refund { font-weight: 800; letter-spacing: 1px; border: 2px solid currentColor; padding: 2px 6px; margin: 6px auto 0; width: fit-content; }
+
+/* ---------- Orders & refunds ---------- */
+.orders-filter { gap: 16px; flex-wrap: wrap; margin: 8px 0; }
+.orders-filter label { margin: 0; }
+.orders-filter input { width: auto; }
+table.orders { width: 100%; border-collapse: collapse; }
+table.orders th { text-align: left; color: var(--muted); font-weight: 600; font-size: 14px; padding: 6px 8px; border-bottom: 2px solid var(--line); }
+table.orders td { padding: 10px 8px; border-bottom: 1px solid var(--line); }
+table.orders tbody tr[data-id] { cursor: pointer; }
+table.orders tbody tr[data-id]:hover { background: #eef4ff; }
+table.orders tr.faded { color: var(--muted); }
+.tag { font-size: 13px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #eef1f6; }
+.tag.refund { background: #fde2e2; color: var(--danger); }
+.refund-form .refund-lines { margin: 8px 0; }
+.refund-form select { width: 100%; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid var(--line); }
+.refund-form h2 { margin-top: 22px; }

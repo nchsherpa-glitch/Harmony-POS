@@ -62,6 +62,7 @@ export interface SaleLine {
 export interface Payment { method: 'cash' | 'card'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null }
 export interface SaleRecord {
   id: string; order_no: number; business_day: string; dine: 'eat_in' | 'takeaway'; status: string
+  kind: 'sale' | 'refund'; refers_to: string | null
   total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
   lines: SaleLine[]; payments: Payment[]
 }
@@ -71,6 +72,19 @@ export type CardState = 'pending' | 'successful' | 'failed' | 'cancelled'
 export interface CardStarted { attempt_id: string; status: CardState; message: string }
 export interface CardChecked { status: CardState; sale_id: string; transaction_code?: string | null; mismatch?: boolean }
 export interface OpenCardAttempt { id: string; sale_id: string; amount_ore: number; created_at: string; order_no: number }
+
+export interface OrderRow {
+  id: string; order_no: number; business_day: string; kind: 'sale' | 'refund'; refers_to: string | null
+  dine: 'eat_in' | 'takeaway'; status: 'pending' | 'paid' | 'cancelled'; total_ore: number; created_at: string; finished_at: string | null
+  methods: ('cash' | 'card')[]
+}
+export interface RefundInfo {
+  sale_id: string; original_sale_id: string; reason: string; approved_by: string
+  lines: { line_no: number; qty: number }[]; created_at: string
+}
+export type RefundResult =
+  | { ok: true; refund_id: string; order_no: number; total_ore: number }
+  | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
 
 export type KitchenStatus = 'new' | 'done' | 'collected'
 export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'>
@@ -212,7 +226,7 @@ export function makeApi(db: SupabaseClient) {
     },
     async getSale(saleId: string): Promise<SaleRecord> {
       const [s, l, p] = await Promise.all([
-        db.from('sales').select('id, order_no, business_day, dine, status, total_ore, vat_rate, vat_ore, created_at, finished_at, staff_id').eq('id', saleId).limit(1),
+        db.from('sales').select('id, order_no, business_day, kind, refers_to, dine, status, total_ore, vat_rate, vat_ore, created_at, finished_at, staff_id').eq('id', saleId).limit(1),
         db.from('sale_lines').select('line_no, parent_line_no, line_type, slot_name, name, qty, unit_price_ore, line_total_ore').eq('sale_id', saleId).order('line_no'),
         db.from('payments').select('method, amount_ore, tendered_ore, change_ore, external_ref').eq('sale_id', saleId).order('created_at'),
       ])
@@ -220,6 +234,33 @@ export function makeApi(db: SupabaseClient) {
       const sale = (s.data as any[])?.[0]
       if (!sale) throw new Error('Receipt not found.')
       return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[] }
+    },
+    // ---------- Orders and refunds ----------
+    /** All orders and refunds of one business day (YYYY-MM-DD), newest first. */
+    async listOrders(storeId: string, day: string): Promise<OrderRow[]> {
+      const { data, error } = await db
+        .from('sales')
+        .select('id, order_no, business_day, kind, refers_to, dine, status, total_ore, created_at, finished_at, payments(method)')
+        .eq('store_id', storeId)
+        .eq('business_day', day)
+        .order('order_no', { ascending: false })
+      if (error) throw plain(error)
+      return ((data ?? []) as any[]).map(({ payments, ...r }) => ({ ...r, methods: [...new Set(((payments ?? []) as any[]).map((p) => p.method))] }))
+    },
+    /** Refund details: either the refunds made against an order, or the details of one refund. */
+    async getRefunds(by: { original: string } | { refund: string }): Promise<RefundInfo[]> {
+      const q = db.from('refunds').select('sale_id, original_sale_id, reason, approved_by, lines, created_at')
+      const { data, error } = await ('original' in by ? q.eq('original_sale_id', by.original) : q.eq('sale_id', by.refund)).order('created_at')
+      if (error) throw plain(error)
+      return (data ?? []) as RefundInfo[]
+    },
+    async createRefund(token: string, saleId: string, lines: { line_no: number; qty: number }[], reason: string,
+                       method: 'cash' | 'card', managerId: string, managerPin: string): Promise<RefundResult> {
+      const { data, error } = await db.rpc('create_refund', {
+        p_token: token, p_sale: saleId, p_lines: lines, p_reason: reason.trim(), p_method: method, p_manager: managerId, p_manager_pin: managerPin,
+      })
+      if (error) throw plain(error)
+      return data as RefundResult
     },
     // ---------- Card payments (SumUp). The SumUp key never comes near the app: the database talks to SumUp. ----------
     async cardStatus(storeId: string): Promise<CardStatus> {
