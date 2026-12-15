@@ -297,3 +297,13 @@ table.orders tr.faded { color: var(--muted); }
 .scan-bg { position: fixed; inset: 0; background: rgba(11, 26, 51, .6); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 30; }
 .scan { width: min(460px, 100%); }
 .scan video { width: 100%; aspect-ratio: 4 / 3; background: #0b1a33; border-radius: 10px; object-fit: cover; outline: 3px solid var(--lime); }
+
+/* Gift cards */
+.gift-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.gift-row button { margin-top: 0; }
+.gift-status, .gift-check { margin-top: 10px; }
+.r-sub { margin-top: 6px; font-weight: 600; }
+.gc-print { border: 2px dashed currentColor; border-radius: 8px; padding: 8px; margin-top: 12px; page-break-inside: avoid; }
+.gc-qr { width: 150px; margin: 6px auto; }
+.gc-qr svg { width: 100%; height: auto; display: block; }
+.gc-code { font-family: ui-monospace, Menlo, monospace; font-size: 1.15em; letter-spacing: .06em; font-weight: 700; }

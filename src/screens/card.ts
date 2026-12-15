@@ -6,6 +6,8 @@ export interface CardFlow {
   api: Api
   token: string
   sale: { sale_id: string; order_no: number; total_ore: number }
+  /** 'Still to pay' when gift cards already paid part of the order. */
+  toPayLabel?: string
   /** The box inside the open pop-up window to draw into. */
   box: HTMLElement
   /** Continue with a card attempt that is already waiting (instead of starting a new one). */
@@ -28,7 +30,7 @@ export function cardPayment(f: CardFlow) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopping = false
   const head = `<div class="muted">Order #${sale.order_no}</div><h2>Card</h2>
-    <div class="total-row big"><span>To pay</span><span>${formatKr(sale.total_ore)}</span></div>`
+    <div class="total-row big"><span>${esc(f.toPayLabel ?? 'To pay')}</span><span>${formatKr(sale.total_ore)}</span></div>`
   const alive = () => box.isConnected
 
   function show(body: string) {

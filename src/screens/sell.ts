@@ -1,7 +1,9 @@
-import { SessionExpired, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
-import { describeLine, lineUnitOre, toSalePayload, vatFromGross, type BasketChoice, type BasketLine } from '../basket'
+import { SessionExpired, type GiftReason, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
+import { describeLine, isGiftLine, lineUnitOre, pricedBasket, toSalePayload, type BasketChoice, type BasketLine } from '../basket'
+import { danishDate, defaultValidUntil, GIFT_MAX, giftCardLabel } from '../giftcard'
+import { businessDay } from '../refund'
 import { scanButton } from '../scanner'
-import { applyDiscounts, discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type BasketDiscount } from '../discount'
+import { discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type BasketDiscount } from '../discount'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
 import { receiptScreen } from './receipt'
@@ -72,12 +74,14 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       (lineKey ? { ...d, line: basket.findIndex((l) => l.key === lineKey) } : d) as BasketDiscount)
   }
   /** Same rule as the database; throws 'nothing left to discount'. */
-  const priced = () => applyDiscounts(basket.map((l) => lineUnitOre(l, menu) * l.qty), toDiscountReqs(liveDiscounts()))
+  const priced = () => pricedBasket(basket, menu, toDiscountReqs(liveDiscounts()), settings.tax_rate)
+  const hasFood = () => basket.some((l) => !isGiftLine(l))
+  const giftLines = () => basket.filter(isGiftLine).length
 
   // ---------------- Main screen ----------------
   function draw(notice = '') {
     const items = menu.items.filter((i) => i.category_id === currentCat)
-    let calc = { amounts: [] as number[], perLine: [] as number[], total: 0 }
+    let calc = { amounts: [] as number[], perLine: [] as number[], total_ore: 0, vat_ore: 0 }
     let warn = ''
     for (;;) {
       try { calc = priced(); break } catch {
@@ -85,7 +89,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         discounts.pop(); warn = 'There was nothing left to discount, so the last discount was taken off.'
       }
     }
-    const totals = { total_ore: calc.total, vat_ore: vatFromGross(calc.total, settings.tax_rate) }
+    const totals = { total_ore: calc.total_ore, vat_ore: calc.vat_ore }
     const discRow = (d: TillDiscount, i: number) => `<div class="disc-row">
         <span>− ${esc(d.name)} <span class="muted">${discountLabel(d.kind, d.value)}</span></span>
         <span>−${formatKr(calc.amounts[i] ?? 0)} <button class="link" data-undisc="${i}" aria-label="Remove discount">×</button></span>
@@ -124,9 +128,9 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
                   <div><b>${esc(d.title)}</b>${d.details.map((x) => `<div class="muted">${esc(x)}</div>`).join('')}</div>
                   <div class="bline-price">${formatKr(lineUnitOre(l, menu) * l.qty)}</div>
                 </div>
-                <div class="qty">
+                <div class="qty">${isGiftLine(l) ? `<button class="link" data-dec="${l.key}">Remove</button>` : `
                   <button class="link line-disc" data-ldisc="${l.key}">Discount</button>
-                  <button data-dec="${l.key}" aria-label="One less">−</button><span>${l.qty}</span><button data-inc="${l.key}" aria-label="One more">+</button>
+                  <button data-dec="${l.key}" aria-label="One less">−</button><span>${l.qty}</span><button data-inc="${l.key}" aria-label="One more">+</button>`}
                 </div>
                 ${discounts.map((d, i) => (d.lineKey === l.key ? discRow(d, i) : '')).join('')}
               </div>`
@@ -137,9 +141,14 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           <div class="muted" style="text-align:right">incl. moms ${formatKr(totals.vat_ore)}</div>
           <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
           ${warn ? `<div class="msg error">${esc(warn)}</div>` : ''}
-          <button class="secondary" id="discount" style="width:100%;margin-top:10px" ${basket.length ? '' : 'disabled'}>Discount</button>
+          <div class="gift-row">
+            <button class="secondary" id="giftcard" ${giftLines() >= GIFT_MAX ? 'disabled' : ''}>Gift card</button>
+            <button class="secondary" id="checkgift">Check gift card</button>
+          </div>
+          <button class="secondary" id="discount" style="width:100%;margin-top:10px" ${hasFood() ? '' : 'disabled'}>Discount</button>
           <button class="primary" id="cash" ${basket.length ? '' : 'disabled'}>Cash</button>
           <button class="secondary" id="card" style="width:100%;margin-top:10px" ${basket.length && cardReady() ? '' : 'disabled'}>Card</button>
+          ${giftLines() ? '' : `<button class="secondary" id="giftpay" style="width:100%;margin-top:10px" ${basket.length ? '' : 'disabled'}>Gift card</button>`}
           ${cardReady() ? '' : '<div class="hint" style="text-align:center;margin-top:4px">Card: no reader set up yet (Back office → Card reader)</div>'}
           ${basket.length ? '<button class="link" id="clear" style="width:100%;margin-top:6px">Clear order</button>' : ''}
         </aside>
@@ -180,13 +189,16 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       b.addEventListener('click', () => { discounts.splice(Number(b.dataset.undisc), 1); draw() }))
     root.querySelector('#cash')?.addEventListener('click', () => pay('cash'))
     root.querySelector('#card')?.addEventListener('click', () => pay('card'))
+    root.querySelector('#giftpay')?.addEventListener('click', () => pay('giftcard'))
+    root.querySelector('#giftcard')?.addEventListener('click', giftSellForm)
+    root.querySelector('#checkgift')?.addEventListener('click', giftCheckForm)
     root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach((b) =>
       b.addEventListener('click', () => resumeCard(openCards.find((a) => a.id === b.dataset.resume)!)))
   }
 
   function add(line: Omit<BasketLine, 'key' | 'qty'>) {
-    // Same item with the same choices just bumps the quantity.
-    const same = basket.find((b) => JSON.stringify([b.item_id, b.extras, b.choices]) === JSON.stringify([line.item_id, line.extras, line.choices]))
+    // Same item with the same choices just bumps the quantity (each gift card is its own line).
+    const same = !line.giftcard && basket.find((b) => !b.giftcard && JSON.stringify([b.item_id, b.extras, b.choices]) === JSON.stringify([line.item_id, line.extras, line.choices]))
     if (same && same.qty < 99) same.qty++
     else basket.push({ ...line, key: String(nextKey++), qty: 1 })
     closeModal()
@@ -368,8 +380,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   const cardReady = () => !!(card && card.key_set && card.merchant_set && card.reader_id)
 
   /** Saves the order on the server (which works out the real total), then takes cash or card. */
-  async function pay(kind: 'cash' | 'card') {
-    const box = openModal(`<h2>${kind === 'cash' ? 'Cash' : 'Card'}</h2><p class="hint">Saving the order…</p><div class="msg hidden" role="alert"></div>`)
+  async function pay(kind: 'cash' | 'card' | 'giftcard') {
+    const box = openModal(`<h2>${kind === 'cash' ? 'Cash' : kind === 'card' ? 'Card' : 'Gift card'}</h2><p class="hint">Saving the order…</p><div class="msg hidden" role="alert"></div>`)
     let sale: CreatedSale
     try {
       sale = await api.createSale(token, dine, toSalePayload(basket), toDiscountPayload(liveDiscounts()))
@@ -379,24 +391,25 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       box.querySelector('#x')!.addEventListener('click', closeModal)
       return
     }
-    const shown = priced().total
+    const shown = priced().total_ore
     const changed = shown !== sale.total_ore
     if (kind === 'cash') cashBox(box, sale, changed)
-    else cardBox(box, sale, changed)
+    else if (kind === 'card') cardBox(box, sale, changed)
+    else giftPayBox(box, sale, changed)
   }
 
   /** After a paid order: clear the basket and show the receipt. */
   function paidDone(saleId: string, clearBasket = true) {
     closeModal()
     if (clearBasket) { basket = []; discounts = []; dine = 'takeaway'; currentCat = visibleCats[0]?.id ?? null }
-    receiptScreen(api, m, saleId, who.member_name ?? '', settings, () => draw())
+    receiptScreen(api, m, saleId, who.member_name ?? '', settings, () => draw(), token)
   }
 
-  function cardBox(box: HTMLElement, sale: CreatedSale, changed: boolean, resumeAttempt?: string, clearBasket = true) {
+  function cardBox(box: HTMLElement, sale: CreatedSale, changed: boolean, resumeAttempt?: string, clearBasket = true, toPayLabel?: string) {
     cardPayment({
-      api, token, sale, box, resumeAttempt,
+      api, token, sale, box, resumeAttempt, toPayLabel,
       paid: () => { openCards = openCards.filter((a) => a.sale_id !== sale.sale_id); paidDone(sale.sale_id, clearBasket) },
-      payCash: () => cashBox(box, sale, changed, clearBasket),
+      payCash: () => cashBox(box, sale, changed, clearBasket, toPayLabel),
       orderCancelled: () => { openCards = openCards.filter((a) => a.sale_id !== sale.sale_id); closeModal(); draw() },
       close: () => { closeModal(); draw() },
       expired: (e) => { closeModal(); nav.toPin(e.message) },
@@ -410,14 +423,14 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     cardBox(box, { sale_id: a.sale_id, order_no: a.order_no, total_ore: a.amount_ore, vat_ore: 0 }, false, a.id, false)
   }
 
-  function cashBox(box: HTMLElement, sale: CreatedSale, changed: boolean, clearBasket = true) {
+  function cashBox(box: HTMLElement, sale: CreatedSale, changed: boolean, clearBasket = true, toPayLabel = 'To pay') {
     const total = sale.total_ore
     const quick = [...new Set([total, ...[5000, 10000, 20000, 50000, 100000].filter((v) => v > total)].slice(0, 5))]
     box.innerHTML = `
       <div class="muted">Order #${sale.order_no}${clearBasket ? ` · ${dine === 'eat_in' ? 'Eat in' : 'Takeaway'}` : ''}</div>
       <h2>Cash</h2>
       ${changed ? '<div class="msg error">The menu changed since the order was started; this is the correct total.</div>' : ''}
-      <div class="total-row big"><span>To pay</span><span>${formatKr(total)}</span></div>
+      <div class="total-row big"><span>${esc(toPayLabel)}</span><span>${formatKr(total)}</span></div>
       <label for="given">Cash given (kr)</label>
       <input id="given" inputmode="decimal" autocomplete="off" placeholder="${(total / 100).toFixed(2).replace('.', ',')}" />
       <div class="chips" style="margin-top:10px">
@@ -460,6 +473,133 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       paidDone(sale.sale_id, clearBasket)
     })
     input.focus()
+  }
+
+  // ---------------- Gift cards ----------------
+  const GIFT_SAYS: Record<GiftReason, string> = {
+    not_paid: 'That gift card\'s order has not been paid yet.', expired: 'That gift card has expired.',
+    off: 'That gift card is switched off.', empty: 'That gift card has no money left.',
+    unknown: 'That gift card code is not known.', already_used: 'That gift card is already on this order.',
+  }
+  const codeBox = (label = 'Gift card code') => `
+      <label for="gcode">${label}</label>
+      <input id="gcode" autocomplete="off" autocapitalize="characters" placeholder="HGC-XXXX-XXXX" maxlength="30" />`
+  /** Today (business day) and 10 years on, as YYYY-MM-DD. */
+  const dayRange = () => {
+    const t = businessDay(Date.now())
+    return { today: t, max: String(Number(t.slice(0, 4)) + 10) + t.slice(4), start: new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1, Number(t.slice(8, 10))) }
+  }
+
+  /** Selling a gift card: its value and how long it is valid (3 years unless changed). */
+  function giftSellForm() {
+    const { today, max, start } = dayRange()
+    const box = openModal(`
+      <h2>Sell a gift card</h2>
+      <label for="gvalue">Value (kr)</label>
+      <input id="gvalue" inputmode="decimal" autocomplete="off" placeholder="200,00" />
+      <label for="guntil">Valid until</label>
+      <input id="guntil" type="date" min="${today}" max="${max}" value="${defaultValidUntil(start)}" />
+      <button class="primary" id="gadd">Add to order</button>
+      <div class="msg hidden" role="alert"></div>
+      <button class="link" id="cancel" style="width:100%">Cancel</button>`)
+    const msg = box.querySelector('.msg.hidden')
+    const value = box.querySelector<HTMLInputElement>('#gvalue')!
+    box.querySelector('#cancel')!.addEventListener('click', closeModal)
+    value.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') box.querySelector<HTMLButtonElement>('#gadd')!.click() })
+    box.querySelector('#gadd')!.addEventListener('click', () => {
+      const ore = parseKr(value.value)
+      const until = box.querySelector<HTMLInputElement>('#guntil')!.value
+      if (ore === null || ore < 100 || ore > 1_000_000) return showMessage(msg, 'A gift card value must be between 1 and 10.000 kr.')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until < today || until > max) return showMessage(msg, 'Choose a valid-until date from today up to 10 years ahead.')
+      if (giftLines() >= GIFT_MAX) return showMessage(msg, 'At most 5 gift cards on one order.')
+      add({ item_id: '', extras: [], choices: [], giftcard: { value_ore: ore, valid_until: until } })
+    })
+    value.focus()
+  }
+
+  /** What is on a gift card, and until when. */
+  function giftCheckForm() {
+    const box = openModal(`
+      <h2>Check a gift card</h2>
+      ${codeBox()}
+      <button class="primary" id="gcheck">Check</button>
+      <div class="msg hidden" role="alert"></div>
+      <button class="link" id="gclose" style="width:100%">Close</button>`)
+    const msg = box.querySelector('.msg.hidden')
+    const input = box.querySelector<HTMLInputElement>('#gcode')!
+    const go = box.querySelector<HTMLButtonElement>('#gcheck')!
+    scanButton(input, 'HGC')
+    input.addEventListener('scanned', () => go.click())
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go.click() })
+    box.querySelector('#gclose')!.addEventListener('click', closeModal)
+    go.addEventListener('click', async () => {
+      box.querySelector('.gift-check')?.remove()
+      if (!input.value.trim()) return showMessage(msg, 'Type or scan the gift card code.')
+      go.disabled = true
+      try {
+        const r = await api.checkGiftCard(token, input.value)
+        go.disabled = false
+        if (!r.ok) return showMessage(msg, GIFT_SAYS[r.reason] ?? 'That gift card can\'t be used.')
+        msg!.className = 'msg hidden'
+        go.insertAdjacentHTML('afterend', `<div class="gift-check msg ok">
+          <div><b>${esc(giftCardLabel(r.last4))}</b> <b>${formatKr(r.balance_ore)}</b></div>
+          <div>Valid until ${esc(danishDate(r.valid_until))}</div></div>`)
+      } catch (e) { go.disabled = false; handleError(e, msg) }
+    })
+    input.focus()
+  }
+
+  /** Paying with gift cards (up to 5); what is left can be paid in cash or by card, or the order cancelled. */
+  function giftPayBox(box: HTMLElement, sale: CreatedSale, changed: boolean) {
+    let due = sale.total_ore
+    let uses = 0
+    let status = ''
+    const restButtons = () => `
+      <button class="primary" id="gcash">Cash for the rest</button>
+      ${cardReady() ? '<button class="secondary" id="gcard" style="width:100%;margin-top:10px">Card for the rest</button>' : ''}`
+    function render(mode: 'code' | 'choices') {
+      box.innerHTML = `
+        <div class="muted">Order #${sale.order_no} · ${dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</div>
+        <h2>Gift card</h2>
+        ${changed ? '<div class="msg error">The menu changed since the order was started; this is the correct total.</div>' : ''}
+        ${status ? `<div class="gift-status msg ok">${esc(status)}</div>` : `<div class="total-row big"><span>To pay</span><span>${formatKr(due)}</span></div>`}
+        ${mode === 'code' ? `${codeBox()}<button class="primary" id="guse">Use gift card</button>` : ''}
+        ${mode === 'choices' && uses < GIFT_MAX ? '<button class="secondary" id="ganother" style="width:100%;margin-top:10px">Another gift card</button>' : ''}
+        ${uses ? restButtons() : ''}
+        <div class="msg hidden" role="alert"></div>
+        <button class="link" id="gcancel" style="width:100%">Cancel order</button>`
+      const msg = box.querySelector('.msg.hidden')
+      box.querySelector('#ganother')?.addEventListener('click', () => render('code'))
+      box.querySelector('#gcash')?.addEventListener('click', () => cashBox(box, { ...sale, total_ore: due }, false, true, 'Still to pay'))
+      box.querySelector('#gcard')?.addEventListener('click', () => cardBox(box, { ...sale, total_ore: due }, false, undefined, true, 'Still to pay'))
+      box.querySelector('#gcancel')!.addEventListener('click', async () => {
+        // Cancelling puts what was taken from the gift cards back on them; the basket stays for another try.
+        try { await api.cancelSale(token, sale.sale_id) } catch (e) { return handleError(e, msg) }
+        closeModal(); draw()
+      })
+      const input = box.querySelector<HTMLInputElement>('#gcode')
+      const go = box.querySelector<HTMLButtonElement>('#guse')
+      if (!input || !go) return
+      scanButton(input, 'HGC')
+      input.addEventListener('scanned', () => go.click())
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go.click() })
+      go.addEventListener('click', async () => {
+        if (!input.value.trim()) return showMessage(msg, 'Type or scan the gift card code.')
+        go.disabled = true
+        try {
+          const r = await api.payGiftCard(token, sale.sale_id, input.value)
+          go.disabled = false
+          if (!r.ok) return showMessage(msg, GIFT_SAYS[r.reason] ?? 'That gift card can\'t be used.')
+          if (r.paid) return paidDone(sale.sale_id)
+          uses++
+          due = r.still_to_pay_ore
+          status = `Used ${formatKr(r.used_ore)} · Left on card ${formatKr(r.balance_ore)} · Still to pay ${formatKr(due)}`
+          render('choices')
+        } catch (e) { go.disabled = false; handleError(e, msg) }
+      })
+      input.focus()
+    }
+    render('code')
   }
 
   // ---------------- Modal helpers ----------------

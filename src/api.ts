@@ -107,6 +107,8 @@ export interface SaleRecord {
   kind: 'sale' | 'refund'; refers_to: string | null
   total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
   lines: SaleLine[]; payments: Payment[]; discounts: SaleDiscount[]
+  /** Gift cards sold in this order (only the last 4 letters; the code itself comes from giftCardCodesForSale). */
+  sold_cards?: { id: string; code_last4: string; sold_line_no: number; value_ore: number; valid_until: string }[]
 }
 
 export interface CardStatus { key_set: boolean; merchant_set: boolean; reader_id: string | null; reader_name: string | null }
@@ -412,7 +414,14 @@ export function makeApi(db: SupabaseClient) {
           if (c) { x.last4 = c.code_last4; x.balance_ore = ((c.gift_card_moves ?? []) as any[]).reduce((a, m) => a + m.amount_ore, 0) }
         }
       }
-      return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments,
+      const lines = (l.data ?? []) as SaleLine[]
+      let sold_cards: SaleRecord['sold_cards']
+      if (lines.some((x) => x.line_type === 'giftcard') && sale.kind === 'sale') {
+        const g = await db.from('gift_cards').select('id, code_last4, sold_line_no, value_ore, valid_until').eq('sold_sale_id', saleId)
+        if (g.error) throw plain(g.error)
+        sold_cards = (g.data ?? []) as NonNullable<SaleRecord['sold_cards']>
+      }
+      return { ...sale, vat_rate: Number(sale.vat_rate), lines, payments, sold_cards,
         discounts: (d.data ?? []) as SaleDiscount[] }
     },
     // ---------- Gift cards. Codes are sent as typed: the database reads them (and never stores them in the clear). ----------
