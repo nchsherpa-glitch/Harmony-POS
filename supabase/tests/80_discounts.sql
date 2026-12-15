@@ -116,3 +116,134 @@ set role anon;
 select t.expect_error(format('select public.check_voucher(%L, %L)', 'x', 'HV-2222-2222'), 'permission denied');
 select t.expect_error(format('select public.approve_discount(%L, null, %L)', 'x', '1'), 'permission denied');
 reset role;
+
+-- ===== Task 2: orders with discounts =====
+create function t.lines_disc(p_sale uuid) returns int[] language sql stable as $$
+  select array_agg(discount_ore order by line_no) from public.sale_lines where sale_id = p_sale and parent_line_no is null $$;
+grant execute on function t.lines_disc(uuid) to authenticated;
+create function t.approve() returns text language sql as $$
+  select public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '282828')->>'approval_id' $$;
+grant execute on function t.approve() to authenticated;
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
+do $$
+declare tok text := t.v('d_cash_tok'); r jsonb; sid uuid; d jsonb; a text;
+  burger2 jsonb := jsonb_build_object('item_id', t.v('d_burger'), 'qty', 2, 'extras', jsonb_build_array(t.v('d_cheese')));
+  fries jsonb := jsonb_build_object('item_id', t.v('d_fries'), 'qty', 1);
+  coke jsonb := jsonb_build_object('item_id', t.v('d_coke'), 'qty', 1);
+  burger1 jsonb := jsonb_build_object('item_id', t.v('d_burger'), 'qty', 1);
+begin
+  -- 2 burgers with cheese (140 kr) + fries (30 kr): 10 kr off the cold fries (approved), then Student 10 % off the rest.
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(burger2, fries), jsonb_build_array(
+    jsonb_build_object('source', 'preset', 'discount_id', t.v('d_student')),
+    jsonb_build_object('source', 'custom', 'kind', 'amount', 'value', 1000, 'reason', 'Cold fries', 'line', 2, 'approval_id', t.v('d_appr1'))));
+  sid := (r->>'sale_id')::uuid;
+  if (r->>'total_ore')::int <> 14400 or (r->>'vat_ore')::int <> 2880 or (r->>'discount_ore')::int <> 2600 then raise exception 'totals wrong: %', r; end if;
+  if t.lines_disc(sid) <> array[1400, 1200] then raise exception 'line shares wrong: %', t.lines_disc(sid); end if;
+  if (select array_agg(amount_ore order by n) from public.sale_discounts where sale_id = sid) <> array[1600, 1000] then raise exception 'discount rows wrong'; end if;
+  if (select line_no from public.sale_discounts where sale_id = sid and n = 2) <> 3 then raise exception 'item discount must point at the fries line'; end if;
+  if (select name || '/' || approved_by from public.sale_discounts where sale_id = sid and n = 2) <> 'Cold fries/' || t.v('d_mgr') then raise exception 'custom row wrong'; end if;
+  if (select total_ore from public.sales where id = sid) <> 14400 then raise exception 'sale total not discounted'; end if;
+  insert into t.vars values ('d_sale1', sid);
+
+  -- The approval was for that one order only.
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(fries),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',100,'reason','Again','approval_id',t.v('d_appr1')))),
+    'a manager must approve a custom discount');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(fries),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',100,'reason','No approval'))),
+    'a manager must approve a custom discount');
+  -- Someone else's approval (another person's session) does not count.
+  a := t.approve();
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', t.v('d_mgr_tok'), 'eat_in', jsonb_build_array(fries),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',100,'reason','Not mine','approval_id',a))),
+    'a manager must approve a custom discount');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(fries),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',100,'reason','ok','approval_id',a))),
+    'write why you give this discount');
+
+  -- An item discount bigger than the item stops at the item; then there is nothing left for an order discount.
+  r := public.create_sale(tok, 'takeaway', jsonb_build_array(fries), jsonb_build_array(
+    jsonb_build_object('source','custom','kind','amount','value',5000,'reason','Free fries','line',1,'approval_id',a)));
+  if (r->>'total_ore')::int <> 0 or (r->>'vat_ore')::int <> 0 or t.lines_disc((r->>'sale_id')::uuid) <> array[3000] then raise exception 'cap wrong: %', r; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(fries),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',1),
+                      jsonb_build_object('source','custom','kind','percent','value',100,'reason','Free fries','line',1,'approval_id',t.approve()),
+                      jsonb_build_object('source','preset','discount_id',t.v('d_student')))),
+    'nothing left to discount');
+
+  -- Leftover øre go to the first lines: 3 cokes, 10 kr off the order.
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(coke, coke, coke), jsonb_build_array(
+    jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Regular guest','approval_id',t.approve())));
+  if t.lines_disc((r->>'sale_id')::uuid) <> array[334, 333, 333] or (r->>'total_ore')::int <> 6500 then raise exception 'leftover øre wrong: %', r; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+
+  -- Rules.
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    (select jsonb_agg(jsonb_build_object('source','preset','discount_id',t.v('d_student'))) from generate_series(1,6))), 'at most 5 discounts on one order');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_off')))), 'that discount is switched off');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_cold')))), 'choose the item for this discount');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',2))), 'choose the item for this discount');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','percent','value',0,'reason','Zero','approval_id',t.approve()))), 'a percent discount is 1 to 100');
+
+  -- Vouchers: once per order; a one-use voucher is held by a waiting order and freed when it is cancelled.
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
+    jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_v20_code')), jsonb_build_object('source','voucher','code',lower(t.v('d_v20_code'))))),
+    'that voucher is already on this order');
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(burger1), jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_v20_code'))));
+  if (r->>'total_ore')::int <> 5200 then raise exception 'percent voucher wrong: %', r; end if;
+  if (select ref_id::text || name from public.sale_discounts where sale_id = (r->>'sale_id')::uuid) <> t.v('d_v20') || 'Party 20%' then raise exception 'voucher row wrong'; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
+    jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_vold_code')))), 'that voucher has expired');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
+    jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_voff_code')))), 'that voucher is switched off');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
+    jsonb_build_array(jsonb_build_object('source','voucher','code','HV-2222-2222'))), 'that voucher code is not known');
+
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(burger1, fries), jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_v50_code'))));
+  if (r->>'total_ore')::int <> 4500 then raise exception 'amount voucher wrong: %', r; end if;
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
+    jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_v50_code')))), 'that voucher has been used up');
+  if public.check_voucher(tok, t.v('d_v50_code'))->>'reason' <> 'used_up' then raise exception 'check must say used up'; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(burger1), jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_v50_code'))));
+  if (r->>'total_ore')::int <> 1500 then raise exception 'voucher after cancel wrong: %', r; end if;
+  perform public.pay_cash(tok, (r->>'sale_id')::uuid, 1500);
+  -- A sale without discounts is unchanged.
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(coke));
+  if (r->>'total_ore')::int <> 2500 or (r->>'discount_ore')::int <> 0 then raise exception 'plain sale changed: %', r; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+  perform public.pay_cash(tok, t.v('d_sale1')::uuid, 14400);
+end $$;
+reset role;
+do $$
+declare bad int; h text;
+begin
+  if private.voucher_uses(t.v('d_v50')::uuid) <> 1 then raise exception 'paid voucher use not counted'; end if;
+  if exists (select 1 from private.discount_approvals where used_sale is null and id = t.v('d_appr1')::uuid) then raise exception 'approval not marked used'; end if;
+  -- Every finished sale (old ones too) still matches its hash.
+  select count(*) into bad from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash);
+  if bad > 0 then raise exception '% sales no longer match their hash', bad; end if;
+  -- The hash covers the discounts: changing one changes it.
+  begin
+    alter table public.sale_discounts disable trigger sale_discounts_frozen;
+    update public.sale_discounts set amount_ore = amount_ore - 1 where sale_id = t.v('d_sale1')::uuid and n = 1;
+    select private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash) into h from public.sales s where s.id = t.v('d_sale1')::uuid;
+    if h = (select hash from public.sales where id = t.v('d_sale1')::uuid) then raise exception 'hash ignores discounts'; end if;
+    raise exception 'undo';
+  exception when others then if sqlerrm <> 'undo' then raise; end if;
+  end;
+  begin
+    alter table public.sale_lines disable trigger sale_lines_frozen;
+    update public.sale_lines set discount_ore = discount_ore - 1 where sale_id = t.v('d_sale1')::uuid and line_no = 1;
+    select private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash) into h from public.sales s where s.id = t.v('d_sale1')::uuid;
+    if h = (select hash from public.sales where id = t.v('d_sale1')::uuid) then raise exception 'hash ignores line discounts'; end if;
+    raise exception 'undo';
+  exception when others then if sqlerrm <> 'undo' then raise; end if;
+  end;
+end $$;

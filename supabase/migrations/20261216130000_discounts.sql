@@ -252,3 +252,230 @@ revoke all on function public.save_discount(uuid, uuid, text, text, int, text, b
 grant execute on function public.save_discount(uuid, uuid, text, text, int, text, boolean),
   public.save_voucher(uuid, uuid, text, text, int, int, date, boolean), public.voucher_code(uuid, uuid), public.list_vouchers(uuid),
   public.check_voucher(text, text), public.approve_discount(text, uuid, text) to authenticated;
+
+-- ===== 8. Orders with discounts =====
+alter table public.sale_lines add column discount_ore int not null default 0 check (discount_ore >= 0);
+
+-- The one discount rule (the till's src/discount.ts shows the same numbers on screen before paying):
+-- item discounts first, each capped at what is left of its line; then order discounts in turn, each on what is left of the
+-- order and shared over the lines in proportion, leftover øre to the lines with the largest remainder (first line on a tie).
+-- p_groups: value of each top-level line with everything under it. p_discs: [{kind, value, line (1-based) | null}].
+-- Returns {amounts: [per discount], per_line: [per top-level line]}.
+create function private.discount_amounts(p_groups int[], p_discs jsonb) returns jsonb
+language plpgsql immutable set search_path = '' as $$
+declare
+  g int := coalesce(array_length(p_groups, 1), 0); taken int[] := array_fill(0, array[g]);
+  amounts int[] := array_fill(0, array[greatest(jsonb_array_length(p_discs), 1)]);
+  d jsonb; k int; i int; v_left int; v_amt int; v_base int; v_share int[]; v_rest bigint[]; v_over int;
+begin
+  for pass in 1..2 loop
+    for k in 1..jsonb_array_length(p_discs) loop
+      d := p_discs -> (k - 1);
+      if pass = 1 and d->>'line' is not null then
+        i := (d->>'line')::int;
+        v_left := p_groups[i] - taken[i];
+        v_amt := case when d->>'kind' = 'percent' then round(v_left * (d->>'value')::numeric / 100) else least((d->>'value')::int, v_left) end;
+        taken[i] := taken[i] + v_amt; amounts[k] := v_amt;
+      elsif pass = 2 and d->>'line' is null then
+        v_base := 0;
+        for i in 1..g loop v_base := v_base + p_groups[i] - taken[i]; end loop;
+        if v_base = 0 then raise exception 'nothing left to discount'; end if;
+        v_amt := case when d->>'kind' = 'percent' then round(v_base * (d->>'value')::numeric / 100) else least((d->>'value')::int, v_base) end;
+        v_share := array_fill(0, array[g]); v_rest := array_fill(0::bigint, array[g]); v_over := v_amt;
+        for i in 1..g loop
+          v_share[i] := (v_amt::bigint * (p_groups[i] - taken[i]) / v_base)::int;
+          v_rest[i] := v_amt::bigint * (p_groups[i] - taken[i]) % v_base;
+          v_over := v_over - v_share[i];
+        end loop;
+        for i in select x.i from unnest(v_rest) with ordinality x(r, i) order by x.r desc, x.i limit v_over loop
+          v_share[i] := v_share[i] + 1;
+        end loop;
+        for i in 1..g loop taken[i] := taken[i] + v_share[i]; end loop;
+        amounts[k] := v_amt;
+      end if;
+    end loop;
+  end loop;
+  return jsonb_build_object('amounts', to_jsonb(amounts[1:jsonb_array_length(p_discs)]), 'per_line', to_jsonb(taken));
+end $$;
+revoke all on function private.discount_amounts(int[], jsonb) from public, anon, authenticated;
+
+-- The hash now also covers discounts, added only when a sale has them, so every older sale keeps its hash.
+create or replace function private.sale_hash(p_sale uuid, p_status text, p_finished timestamptz, p_seq bigint, p_prev text) returns text
+language sql stable security definer set search_path = '' as $$
+  select encode(extensions.digest(concat_ws('|',
+    coalesce(p_prev, 'GENESIS'), p_seq, s.id, s.store_id, s.business_day, s.order_no, s.kind, coalesce(s.refers_to::text, '-'),
+    s.staff_id, s.dine, p_status, s.total_ore, s.vat_rate, s.vat_ore,
+    extract(epoch from s.created_at), extract(epoch from p_finished),
+    (select coalesce(jsonb_agg(jsonb_build_object('n', l.line_no, 'p', l.parent_line_no, 't', l.line_type, 'i', l.item_id,
+            'm', l.modifier_id, 's', l.slot_name, 'name', l.name, 'q', l.qty, 'u', l.unit_price_ore, 'tot', l.line_total_ore)
+            || case when l.discount_ore > 0 then jsonb_build_object('d', l.discount_ore) else '{}'::jsonb end
+            order by l.line_no), '[]'::jsonb) from public.sale_lines l where l.sale_id = s.id)::text,
+    (select coalesce(jsonb_agg(jsonb_build_object('method', p.method, 'amount', p.amount_ore, 'tendered', p.tendered_ore,
+            'change', p.change_ore, 'ref', p.external_ref) order by p.created_at, p.id), '[]'::jsonb)
+       from public.payments p where p.sale_id = s.id)::text,
+    (select jsonb_agg(jsonb_build_object('n', d.n, 'l', d.line_no, 'src', d.source, 'ref', d.ref_id, 'name', d.name, 'k', d.kind,
+            'v', d.value, 'a', d.amount_ore, 'by', d.approved_by) order by d.n)
+       from public.sale_discounts d where d.sale_id = s.id)::text
+  ), 'sha256'), 'hex')
+  from public.sales s where s.id = p_sale;
+$$;
+
+-- create_sale gains a list of discounts; the old three-argument version goes (calls with three arguments still work).
+drop function public.create_sale(text, text, jsonb);
+-- p_discounts: [{"source":"preset","discount_id":uuid,"line"?:n} | {"source":"custom","kind","value","reason","line"?:n,"approval_id"}
+--               | {"source":"voucher","code"}], line = position of the item in p_lines (1 = first).
+create function public.create_sale(p_token text, p_dine text, p_lines jsonb, p_discounts jsonb default '[]'::jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_staff record; v_store uuid; v_lines jsonb := '[]'::jsonb; v_line jsonb; v_item record; v_opt record; v_slot record;
+  v_choice jsonb; v_extra jsonb; n int := 0; v_parent int; v_qty int; v_total int := 0; v_rate numeric; v_vat int;
+  v_day date; v_no int; v_sale uuid; v_cnt int;
+  v_top int[] := '{}'; v_d jsonb; v_disc jsonb := '[]'::jsonb; v_pre record; v_vch public.vouchers; v_prob text;
+  v_seen_v uuid[] := '{}'; v_appr uuid[] := '{}'; v_aid uuid; v_mgr uuid; v_at int; v_reason text; v_ndisc int;
+  v_disc_total int := 0;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  v_store := v_staff.store_id;
+  if p_dine not in ('eat_in','takeaway') then raise exception 'choose eat in or takeaway'; end if;
+  if p_lines is null or jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) = 0 then
+    raise exception 'the order is empty';
+  end if;
+  if jsonb_array_length(p_lines) > 100 then raise exception 'too many lines in one order'; end if;
+  p_discounts := coalesce(p_discounts, '[]'::jsonb);
+  if jsonb_typeof(p_discounts) <> 'array' then raise exception 'discounts must be a list'; end if;
+  if jsonb_array_length(p_discounts) > 5 then raise exception 'at most 5 discounts on one order'; end if;
+
+  for v_line in select * from jsonb_array_elements(p_lines) loop
+    v_qty := coalesce((v_line->>'qty')::int, 1);
+    if v_qty < 1 or v_qty > 99 then raise exception 'quantity must be between 1 and 99'; end if;
+    select mi.id, mi.name, mi.kind, mi.price_ore, mi.active into v_item
+    from public.menu_items mi where mi.id = (v_line->>'item_id')::uuid and mi.store_id = v_store;
+    if not found then raise exception 'an item in this order is no longer on the menu'; end if;
+    if not v_item.active then raise exception '% is sold out', v_item.name; end if;
+
+    n := n + 1; v_parent := n; v_top := v_top || n;
+    v_lines := v_lines || jsonb_build_object('line_no', n, 'parent_line_no', null, 'line_type', v_item.kind, 'item_id', v_item.id,
+      'name', v_item.name, 'qty', v_qty, 'unit_price_ore', v_item.price_ore, 'line_total_ore', v_item.price_ore * v_qty);
+
+    if v_item.kind = 'item' then
+      if jsonb_array_length(coalesce(v_line->'choices', '[]'::jsonb)) > 0 then raise exception 'only meal deals have choices'; end if;
+      v_extra := private.extras_lines(v_store, v_item.id, v_line->'extras', v_parent, n, v_qty);
+      v_lines := v_lines || v_extra; n := n + jsonb_array_length(v_extra);
+    else
+      if jsonb_array_length(coalesce(v_line->'extras', '[]'::jsonb)) > 0 then raise exception 'extras go on the items inside a meal'; end if;
+      select count(*) into v_cnt from public.meal_slots s where s.meal_item_id = v_item.id;
+      if jsonb_array_length(coalesce(v_line->'choices', '[]'::jsonb)) <> v_cnt then
+        raise exception 'please make one choice for every step of %', v_item.name;
+      end if;
+      for v_slot in select s.id, s.name from public.meal_slots s where s.meal_item_id = v_item.id order by s.sort loop
+        v_choice := null;
+        select c into v_choice from jsonb_array_elements(v_line->'choices') c where (c->>'slot_id')::uuid = v_slot.id;
+        if v_choice is null then raise exception 'please choose the % for %', lower(v_slot.name), v_item.name; end if;
+        select o.price_ore, mi.id, mi.name, mi.active into v_opt
+        from public.meal_slot_options o join public.menu_items mi on mi.id = o.item_id
+        where o.slot_id = v_slot.id and o.item_id = (v_choice->>'item_id')::uuid;
+        if not found then raise exception 'that choice is not part of %', v_item.name; end if;
+        if not v_opt.active then raise exception '% is sold out', v_opt.name; end if;
+        n := n + 1;
+        v_lines := v_lines || jsonb_build_object('line_no', n, 'parent_line_no', v_parent, 'line_type', 'choice', 'item_id', v_opt.id,
+          'slot_name', v_slot.name, 'name', v_opt.name, 'qty', v_qty, 'unit_price_ore', v_opt.price_ore,
+          'line_total_ore', v_opt.price_ore * v_qty);
+        v_extra := private.extras_lines(v_store, v_opt.id, v_choice->'extras', n, n, v_qty);
+        v_lines := v_lines || v_extra; n := n + jsonb_array_length(v_extra);
+      end loop;
+    end if;
+  end loop;
+
+  -- Discounts: check each one, then let private.discount_amounts work out the money.
+  for v_d in select * from jsonb_array_elements(p_discounts) loop
+    v_at := (v_d->>'line')::int;
+    if v_at is not null and (v_at < 1 or v_at > array_length(v_top, 1)) then raise exception 'choose the item for this discount'; end if;
+    v_mgr := null; v_aid := null; v_reason := null;
+    case v_d->>'source'
+    when 'preset' then
+      select d.id, d.name, d.kind, d.value, d.applies, d.active into v_pre
+      from public.discounts d where d.id = (v_d->>'discount_id')::uuid and d.store_id = v_store;
+      if not found then raise exception 'that discount is no longer available'; end if;
+      if not v_pre.active then raise exception 'that discount is switched off'; end if;
+      if v_pre.applies = 'item' and v_at is null then raise exception 'choose the item for this discount'; end if;
+      if v_pre.applies = 'order' and v_at is not null then raise exception 'that discount is for the whole order'; end if;
+      v_disc := v_disc || jsonb_build_object('source', 'preset', 'ref_id', v_pre.id, 'name', v_pre.name, 'kind', v_pre.kind,
+        'value', v_pre.value, 'line', v_at);
+    when 'custom' then
+      perform private.check_discount_value(v_d->>'kind', (v_d->>'value')::int);
+      v_reason := btrim(coalesce(v_d->>'reason', ''));
+      if char_length(v_reason) not between 3 and 100 then raise exception 'write why you give this discount'; end if;
+      v_aid := (v_d->>'approval_id')::uuid;
+      select a.manager_id into v_mgr from private.discount_approvals a
+      where a.id = v_aid and a.store_id = v_store and a.staff_id = v_staff.staff_id and a.user_id = auth.uid()
+        and a.used_sale is null and a.expires_at > now() and not (a.id = any(v_appr))
+      for update;
+      if v_mgr is null then raise exception 'a manager must approve a custom discount'; end if;
+      v_appr := v_appr || v_aid;
+      v_disc := v_disc || jsonb_build_object('source', 'custom', 'name', v_reason, 'kind', v_d->>'kind',
+        'value', (v_d->>'value')::int, 'line', v_at, 'approved_by', v_mgr);
+    when 'voucher' then
+      if v_at is not null then raise exception 'a voucher is for the whole order'; end if;
+      v_vch := private.find_voucher(v_store, v_d->>'code');
+      if v_vch.id is null then raise exception 'that voucher code is not known'; end if;
+      if v_vch.id = any(v_seen_v) then raise exception 'that voucher is already on this order'; end if;
+      v_seen_v := v_seen_v || v_vch.id;
+      perform 1 from public.vouchers v where v.id = v_vch.id for update;  -- one till at a time counts its uses
+      v_prob := private.voucher_problem(v_vch);
+      if v_prob = 'off' then raise exception 'that voucher is switched off'; end if;
+      if v_prob = 'expired' then raise exception 'that voucher has expired'; end if;
+      if v_prob = 'used_up' then raise exception 'that voucher has been used up'; end if;
+      v_disc := v_disc || jsonb_build_object('source', 'voucher', 'ref_id', v_vch.id, 'name', v_vch.name, 'kind', v_vch.kind,
+        'value', v_vch.value, 'line', null);
+    else raise exception 'unknown kind of discount';
+    end case;
+  end loop;
+
+  select coalesce(sum((l->>'line_total_ore')::int), 0) into v_total from jsonb_array_elements(v_lines) l;
+  if jsonb_array_length(v_disc) > 0 then
+    v_d := private.discount_amounts(
+      (select array_agg((select coalesce(sum((l->>'line_total_ore')::int), 0)::int from jsonb_array_elements(v_lines) l
+                         where (l->>'line_no')::int >= v_top[i] and (i = array_length(v_top, 1) or (l->>'line_no')::int < v_top[i + 1]))
+                        order by i)::int[] from generate_subscripts(v_top, 1) i),
+      v_disc);
+    -- Each top-level line keeps its share, so a refund can give back exactly what was paid.
+    select coalesce(jsonb_agg(case when l->>'parent_line_no' is null
+             then l || jsonb_build_object('discount_ore', (v_d->'per_line'->>(array_position(v_top, (l->>'line_no')::int) - 1))::int)
+             else l end order by (l->>'line_no')::int), '[]'::jsonb)
+      into v_lines from jsonb_array_elements(v_lines) l;
+    v_disc_total := (select sum(x::int) from jsonb_array_elements_text(v_d->'per_line') x);
+  end if;
+  v_total := v_total - v_disc_total;
+  select s.tax_rate into v_rate from public.settings s where s.store_id = v_store;
+  v_rate := coalesce(v_rate, 0);
+  v_vat := round(v_total * v_rate / (100 + v_rate));
+  v_day := private.business_day_at(v_store, now());
+
+  insert into public.order_counters (store_id, business_day, last_no) values (v_store, v_day, 1)
+  on conflict (store_id, business_day) do update set last_no = public.order_counters.last_no + 1
+  returning last_no into v_no;
+
+  insert into public.sales (store_id, business_day, order_no, staff_id, user_id, dine, total_ore, vat_rate, vat_ore)
+  values (v_store, v_day, v_no, v_staff.staff_id, auth.uid(), p_dine, v_total, v_rate, v_vat)
+  returning id into v_sale;
+
+  insert into public.sale_lines (sale_id, store_id, line_no, parent_line_no, line_type, item_id, modifier_id, slot_name, name, qty,
+    unit_price_ore, line_total_ore, discount_ore)
+  select v_sale, v_store, r.line_no, r.parent_line_no, r.line_type, r.item_id, r.modifier_id, r.slot_name, r.name, r.qty,
+    r.unit_price_ore, r.line_total_ore, coalesce(r.discount_ore, 0)
+  from jsonb_to_recordset(v_lines) as r(line_no int, parent_line_no int, line_type text, item_id uuid, modifier_id uuid,
+    slot_name text, name text, qty int, unit_price_ore int, line_total_ore int, discount_ore int);
+
+  insert into public.sale_discounts (sale_id, store_id, n, line_no, source, ref_id, name, kind, value, amount_ore, approved_by)
+  select v_sale, v_store, k.i::int, v_top[(k.d->>'line')::int], k.d->>'source', (k.d->>'ref_id')::uuid, k.d->>'name', k.d->>'kind',
+    (k.d->>'value')::int, (v_d->'amounts'->>(k.i::int - 1))::int, (k.d->>'approved_by')::uuid
+  from jsonb_array_elements(v_disc) with ordinality k(d, i);
+  update private.discount_approvals a set used_sale = v_sale where a.id = any(v_appr);
+
+  insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+  values (v_store, v_staff.staff_id, 'sale_created', 'sale', v_sale::text, jsonb_build_object('order_no', v_no, 'total_ore', v_total, 'discount_ore', v_disc_total));
+  return jsonb_build_object('sale_id', v_sale, 'order_no', v_no, 'total_ore', v_total, 'vat_ore', v_vat, 'business_day', v_day,
+    'discount_ore', v_disc_total);
+end $$;
+revoke all on function public.create_sale(text, text, jsonb, jsonb) from public, anon;
+grant execute on function public.create_sale(text, text, jsonb, jsonb) to authenticated;
