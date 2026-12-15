@@ -66,6 +66,13 @@ export interface SaleRecord {
   lines: SaleLine[]; payments: Payment[]
 }
 
+export type KitchenStatus = 'new' | 'done' | 'collected'
+export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'>
+export interface KitchenTicket {
+  sale_id: string; status: KitchenStatus; updated_at: string
+  order_no: number; dine: 'eat_in' | 'takeaway'; paid_at: string; lines: KitchenLine[]
+}
+
 export class SessionExpired extends Error {
   constructor() { super('Your PIN sign-in has expired. Please enter your PIN again.') }
 }
@@ -207,6 +214,43 @@ export function makeApi(db: SupabaseClient) {
       const sale = (s.data as any[])?.[0]
       if (!sale) throw new Error('Receipt not found.')
       return { ...sale, vat_rate: Number(sale.vat_rate), lines: (l.data ?? []) as SaleLine[], payments: (p.data ?? []) as Payment[] }
+    },
+    // ---------- Kitchen ----------
+    /** Orders still in the kitchen ("new") or waiting at the counter ("done"), paid since `sinceIso`, oldest first. */
+    async getKitchenTickets(storeId: string, sinceIso: string): Promise<KitchenTicket[]> {
+      const { data, error } = await db
+        .from('kitchen_tickets')
+        .select('sale_id, status, updated_at, sales!inner(order_no, dine, finished_at, sale_lines(line_no, parent_line_no, line_type, slot_name, name, qty))')
+        .eq('store_id', storeId)
+        .in('status', ['new', 'done'])
+        .gte('sales.finished_at', sinceIso)
+      if (error) throw plain(error)
+      return ((data ?? []) as any[])
+        .map((r) => {
+          const sale = Array.isArray(r.sales) ? r.sales[0] : r.sales
+          return {
+            sale_id: r.sale_id, status: r.status, updated_at: r.updated_at,
+            order_no: sale.order_no, dine: sale.dine, paid_at: sale.finished_at,
+            lines: ([...(sale.sale_lines ?? [])] as KitchenLine[]).sort((a, b) => a.line_no - b.line_no),
+          } as KitchenTicket
+        })
+        .sort((a, b) => a.paid_at.localeCompare(b.paid_at))
+    },
+    async setTicketStatus(token: string, saleId: string, status: KitchenStatus) {
+      const { error } = await db.rpc('set_ticket_status', { p_token: token, p_sale: saleId, p_status: status })
+      if (error) throw plain(error)
+    },
+    /** Calls `onChange` whenever a kitchen ticket of this store appears or changes, and `onLive(true/false)` as the
+     *  live connection comes and goes. Returns a function that stops listening. */
+    watchKitchen(storeId: string, onChange: () => void, onLive: (live: boolean) => void = () => {}): () => void {
+      const channel = db
+        .channel(`kitchen-${storeId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'kitchen_tickets', filter: `store_id=eq.${storeId}` }, () => onChange())
+        .subscribe((status) => {
+          onLive(status === 'SUBSCRIBED')
+          if (status === 'SUBSCRIBED') onChange() // catch anything that happened while not connected
+        })
+      return () => { db.removeChannel(channel) }
     },
     async addMember(storeId: string, email: string, role: 'manager' | 'till') {
       const { error } = await db.rpc('add_member', { p_store: storeId, p_email: email.trim(), p_role: role })

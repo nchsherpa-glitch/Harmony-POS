@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { makeApi, STAFF_COLUMNS } from '../src/api'
+import { makeApi, SessionExpired, STAFF_COLUMNS } from '../src/api'
 
 function fakeClient(log: string[]) {
   const q: any = {
@@ -77,5 +77,35 @@ describe('selling api', () => {
     const r = await makeApi(db).createSale('tok', 'eat_in', [{ item_id: 'x', qty: 1 }])
     expect(calls[0]).toEqual(['create_sale', { p_token: 'tok', p_dine: 'eat_in', p_lines: [{ item_id: 'x', qty: 1 }] }])
     expect(r.order_no).toBe(1)
+  })
+})
+
+describe('kitchen api', () => {
+  it('reads tickets with explicit columns, oldest first, lines in order', async () => {
+    const log: string[] = []
+    const rows = [
+      { sale_id: 'b', status: 'new', updated_at: 'x', sales: { order_no: 2, dine: 'eat_in', finished_at: '2026-12-15T12:05:00Z',
+        sale_lines: [{ line_no: 2, parent_line_no: 1 }, { line_no: 1, parent_line_no: null }] } },
+      { sale_id: 'a', status: 'done', updated_at: 'x', sales: { order_no: 1, dine: 'takeaway', finished_at: '2026-12-15T12:00:00Z', sale_lines: [] } },
+    ]
+    const q: any = {
+      select(c: string) { log.push('select:' + c); return q },
+      eq(c: string, v: string) { log.push(`eq:${c}=${v}`); return q },
+      in(c: string, v: string[]) { log.push(`in:${c}=${v}`); return q },
+      gte(c: string, v: string) { log.push(`gte:${c}=${v}`); return Promise.resolve({ data: rows, error: null }) },
+    }
+    const t = await makeApi({ from: (n: string) => { log.push('from:' + n); return q } } as any).getKitchenTickets('s1', '2026-12-15T00:00:00Z')
+    expect(log.join()).not.toMatch(/\*/)
+    expect(log).toContain('eq:store_id=s1')
+    expect(log).toContain('in:status=new,done')
+    expect(t.map((x) => x.order_no)).toEqual([1, 2])
+    expect(t[1].lines.map((l) => l.line_no)).toEqual([1, 2])
+    expect(t[1].paid_at).toBe('2026-12-15T12:05:00Z')
+  })
+  it('sends the PIN ticket with status changes and maps an expired ticket', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: null, error: { message: 'your PIN sign-in has expired; please enter your PIN again' } }) } }
+    await expect(makeApi(db).setTicketStatus('tok', 'sale1', 'done')).rejects.toBeInstanceOf(SessionExpired)
+    expect(calls[0]).toEqual(['set_ticket_status', { p_token: 'tok', p_sale: 'sale1', p_status: 'done' }])
   })
 })

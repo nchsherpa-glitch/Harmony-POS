@@ -13,3 +13,5 @@ grant execute on function auth.uid() to authenticated, anon;
 create schema extensions;
 grant usage on schema extensions to authenticated, anon;
 grant usage on schema public to authenticated, anon;
+-- Supabase's live-updates channel list.
+create publication supabase_realtime;

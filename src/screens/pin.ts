@@ -7,6 +7,8 @@ export interface PinNav {
   manageStaff: (who: StaffSession | null) => void
   /** Open the sell screen for the signed-in staff member. */
   sell: (who: StaffSession) => void
+  /** Open the kitchen screen (for a device in the kitchen). */
+  kitchen: (who: StaffSession) => void
 }
 
 export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '') {
@@ -116,12 +118,14 @@ export async function pinScreen(api: Api, m: Membership, nav: PinNav, notice = '
           <span class="role-tag">${esc(r.member_role)}</span>
         </div>
         <button class="primary" id="sell">Start selling</button>
+        <button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>
         ${showManage ? `<button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office (staff &amp; menu)</button>
           ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}` : ''}
         <button class="link" id="done" style="width:100%;margin-top:8px">Done — next person</button>
       </div>`)
     root.querySelector('#manage')?.addEventListener('click', () => nav.manageStaff(r))
     root.querySelector('#sell')!.addEventListener('click', () => nav.sell(r))
+    root.querySelector('#kitchen')!.addEventListener('click', () => nav.kitchen(r))
     root.querySelector('#done')!.addEventListener('click', async () => {
       if (r.token) await api.endStaffSession(r.token).catch(() => {})
       pickName()

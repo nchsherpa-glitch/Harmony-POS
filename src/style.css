@@ -173,3 +173,35 @@ main:has(.sell), main:has(.receipt-page) { max-width: 1200px; }
   body, main { background: #fff; padding: 0; margin: 0; }
   .receipt { border: none; width: 72mm; padding: 0; }
 }
+
+/* ---------- Kitchen screen ---------- */
+.kitchen-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
+.kitchen-title { font-size: 24px; color: var(--cobalt); }
+.live { font-size: 14px; color: var(--muted); white-space: nowrap; }
+.live.on { color: #2e7d32; font-weight: 600; }
+.kitchen-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; align-items: start; }
+.kitchen-cols h2 { font-size: 18px; margin: 0 0 10px; color: var(--ink); }
+.count { display: inline-block; min-width: 26px; padding: 2px 8px; border-radius: 999px; background: var(--cobalt); color: #fff; font-size: 14px; text-align: center; }
+.tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.kitchen-cols section:last-child .tickets { grid-template-columns: 1fr; }
+.ticket { background: #fff; border: 2px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ticket.new { border-color: var(--cobalt); }
+.ticket.done { border-color: var(--lime-dark); background: #f7ffe9; }
+.ticket.fresh { animation: k-flash 1s ease-in-out 3; box-shadow: 0 0 0 4px var(--lime); }
+@keyframes k-flash { 50% { background: var(--lime); } }
+.ticket header { display: flex; align-items: center; gap: 8px; }
+.k-no { font-size: 30px; font-weight: 800; color: var(--cobalt); }
+.dine { font-size: 13px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: #eef4ff; color: var(--cobalt); }
+.dine.eat-in { background: var(--cobalt); color: #fff; }
+.k-wait { margin-left: auto; font-size: 13px; color: var(--muted); }
+.k-lines { font-size: 18px; line-height: 1.35; }
+.k-row.kd1 { padding-left: 18px; } .k-row.kd2 { padding-left: 36px; } .k-row.kd3 { padding-left: 54px; }
+.k-row.k-item, .k-row.k-meal { font-weight: 600; }
+.k-row.k-extra { font-weight: 800; color: var(--danger); }
+.k-row.k-choice { color: var(--ink); }
+.k-actions { display: flex; gap: 8px; align-items: center; margin-top: auto; }
+.k-ready, .k-collected { flex: 1; font-size: 18px; font-weight: 700; padding: 14px; border-radius: 10px; border: 0; cursor: pointer; }
+.k-ready { background: var(--lime); color: var(--ink); }
+.k-collected { background: var(--cobalt); color: #fff; }
+.k-undo { font-size: 14px; }
+@media (max-width: 820px) { .kitchen-cols { grid-template-columns: 1fr; } }

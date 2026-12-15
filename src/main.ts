@@ -6,6 +6,7 @@ import { createStoreScreen } from './screens/createStore'
 import { pinScreen } from './screens/pin'
 import { backOffice } from './screens/backoffice'
 import { sellScreen } from './screens/sell'
+import { kitchenScreen } from './screens/kitchen'
 
 let api: Api
 let membership: Membership | null = null
@@ -49,6 +50,7 @@ export function goToPin(notice = '') {
   pinScreen(api, m, {
     manageStaff: (who) => backOffice(api, m, who, () => goToPin()),
     sell: (who) => sellScreen(api, m, who, { toPin: goToPin }),
+    kitchen: (who) => kitchenScreen(api, m, who, { toPin: goToPin }),
   }, notice)
 }
 
