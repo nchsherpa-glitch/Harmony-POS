@@ -384,3 +384,137 @@ grant execute on function public.check_gift_card(text, text), public.gift_card_c
   public.find_gift_card_admin(uuid, text), public.set_gift_card(uuid, uuid, boolean, date) to authenticated;
 revoke all on function public.create_sale(text, text, jsonb, jsonb) from public, anon;
 grant execute on function public.create_sale(text, text, jsonb, jsonb) to authenticated;
+
+-- ===== 9. Paying with gift cards; cash and card charge only what is still to pay =====
+create function private.still_to_pay(p_sale uuid) returns int
+language sql stable security definer set search_path = '' as $$
+  select s.total_ore - coalesce((select sum(p.amount_ore) from public.payments p where p.sale_id = s.id), 0)::int
+  from public.sales s where s.id = p_sale $$;
+
+-- Takes what is on the card, up to what is still to pay. When nothing is left to pay, the order is paid.
+-- Answers {ok:false, reason} for a card that can't be used (unknown | not_paid | off | expired | empty | already_used).
+create function public.pay_giftcard(p_token text, p_sale uuid, p_code text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_staff record; v_sale record; c public.gift_cards; v_problem text; v_due int; v_bal int; v_use int;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  select s.id, s.store_id, s.status, s.total_ore, s.order_no into v_sale from public.sales s
+  where s.id = p_sale and s.store_id = v_staff.store_id for update;
+  if not found then raise exception 'order not found'; end if;
+  if v_sale.status <> 'pending' then raise exception 'this order is already paid or cancelled'; end if;
+  if exists (select 1 from public.card_attempts a where a.sale_id = p_sale and a.status = 'pending') then
+    raise exception 'a card payment for this order is still waiting on the reader; cancel it on the till first';
+  end if;
+  if exists (select 1 from public.sale_lines l where l.sale_id = p_sale and l.line_type = 'giftcard') then
+    raise exception 'a gift card can''t be paid with a gift card';
+  end if;
+  c := private.find_gift_card(v_staff.store_id, p_code);
+  if c.id is not null then
+    perform 1 from public.gift_cards g where g.id = c.id for update;  -- one till at a time takes money from a card
+    select * into c from public.gift_cards g where g.id = c.id;
+  end if;
+  if c.id is not null and exists (select 1 from public.payments p where p.sale_id = p_sale and p.method = 'giftcard' and p.external_ref = c.id::text) then
+    v_problem := 'already_used';  -- checked first: a card used up on this order would otherwise read as empty
+  else
+    v_problem := private.gift_card_problem(c);
+  end if;
+  if v_problem is not null then
+    insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+    values (v_staff.store_id, v_staff.staff_id, 'gift_card_refused', 'sale', p_sale::text, jsonb_build_object('reason', v_problem, 'card', c.id));
+    return jsonb_build_object('ok', false, 'reason', v_problem);
+  end if;
+  if (select count(*) from public.payments p where p.sale_id = p_sale and p.method = 'giftcard') >= 5 then
+    raise exception 'at most 5 gift card payments on one order';
+  end if;
+  v_due := private.still_to_pay(p_sale);
+  v_bal := private.gift_card_balance(c.id);
+  v_use := least(v_bal, v_due);
+  insert into public.payments (sale_id, store_id, method, amount_ore, external_ref) values (p_sale, v_sale.store_id, 'giftcard', v_use, c.id::text);
+  insert into public.gift_card_moves (card_id, store_id, sale_id, amount_ore, kind) values (c.id, v_sale.store_id, p_sale, -v_use, 'redeem');
+  insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+  values (v_staff.store_id, v_staff.staff_id, 'gift_card_used', 'gift_card', c.id::text,
+    jsonb_build_object('order_no', v_sale.order_no, 'sale', p_sale, 'amount_ore', v_use));
+  if v_due - v_use = 0 then
+    perform private.finish_sale(p_sale, 'paid');
+    insert into public.kitchen_tickets (sale_id, store_id) values (p_sale, v_sale.store_id);
+    insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+    values (v_sale.store_id, v_staff.staff_id, 'sale_paid', 'sale', p_sale::text,
+      jsonb_build_object('order_no', v_sale.order_no, 'method', 'giftcard', 'total_ore', v_sale.total_ore));
+  end if;
+  return jsonb_build_object('ok', true, 'card_id', c.id, 'last4', c.code_last4, 'used_ore', v_use, 'balance_ore', v_bal - v_use,
+    'still_to_pay_ore', v_due - v_use, 'paid', v_due - v_use = 0);
+end $$;
+
+-- Cash: same as before, for what is still to pay.
+create or replace function public.pay_cash(p_token text, p_sale uuid, p_tendered_ore int) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_staff record; v_sale record; v_change int; v_due int;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  select s.id, s.store_id, s.status, s.total_ore, s.order_no into v_sale from public.sales s
+  where s.id = p_sale and s.store_id = v_staff.store_id for update;
+  if not found then raise exception 'order not found'; end if;
+  if v_sale.status <> 'pending' then raise exception 'this order is already paid or cancelled'; end if;
+  if exists (select 1 from public.card_attempts c where c.sale_id = p_sale and c.status = 'pending') then
+    raise exception 'a card payment for this order is still waiting on the reader; cancel it on the till first';
+  end if;
+  v_due := private.still_to_pay(p_sale);
+  if p_tendered_ore is null or p_tendered_ore < v_due then raise exception 'the cash given is less than the total'; end if;
+  if p_tendered_ore > 10000000 then raise exception 'that cash amount is too large'; end if;
+  v_change := p_tendered_ore - v_due;
+  insert into public.payments (sale_id, store_id, method, amount_ore, tendered_ore, change_ore)
+  values (p_sale, v_sale.store_id, 'cash', v_due, p_tendered_ore, v_change);
+  perform private.finish_sale(p_sale, 'paid');
+  insert into public.kitchen_tickets (sale_id, store_id) values (p_sale, v_sale.store_id);
+  insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+  values (v_sale.store_id, v_staff.staff_id, 'sale_paid', 'sale', p_sale::text,
+    jsonb_build_object('order_no', v_sale.order_no, 'method', 'cash', 'total_ore', v_sale.total_ore, 'cash_ore', v_due));
+  return jsonb_build_object('change_ore', v_change);
+end $$;
+
+-- Card: same as before, for what is still to pay.
+create or replace function public.card_start(p_token text, p_sale uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_staff record; v_sale record; v_reader record; v_cur text; v_res record; v_ctid text; v_id uuid; v_due int;
+begin
+  select * into v_staff from private.session_staff(p_token);
+  select s.id, s.store_id, s.status, s.total_ore, s.order_no into v_sale from public.sales s
+  where s.id = p_sale and s.store_id = v_staff.store_id for update;
+  if not found then raise exception 'order not found'; end if;
+  if v_sale.status <> 'pending' then raise exception 'this order is already paid or cancelled'; end if;
+  v_due := private.still_to_pay(p_sale);  -- gift cards may already have paid part of it
+  if v_due <= 0 then raise exception 'there is nothing to pay by card'; end if;
+
+  select a.id into v_id from public.card_attempts a where a.sale_id = p_sale and a.status = 'pending';
+  if found then return jsonb_build_object('attempt_id', v_id, 'status', 'pending', 'message', 'already waiting on the reader'); end if;
+
+  select r.id, r.sumup_reader_id into v_reader from public.card_readers r where r.store_id = v_staff.store_id and r.active;
+  if not found then raise exception 'no card reader is paired yet; a manager can pair the SumUp Solo in the back office'; end if;
+  select upper(coalesce(st.currency, 'DKK')) into v_cur from public.settings st where st.store_id = v_staff.store_id;
+  v_cur := coalesce(v_cur, 'DKK');
+
+  select * into v_res from private.sumup('POST', '/v0.1/merchants/{mc}/readers/' || v_reader.sumup_reader_id || '/checkout',
+    jsonb_build_object('total_amount', jsonb_build_object('currency', v_cur, 'minor_unit', 2, 'value', v_due),
+                       'description', 'Order #' || v_sale.order_no));
+  v_ctid := v_res.body #>> '{data,client_transaction_id}';
+
+  if v_res.status between 200 and 299 and v_ctid is not null then
+    insert into public.card_attempts (sale_id, store_id, staff_id, reader_id, amount_ore, currency, client_transaction_id)
+    values (p_sale, v_staff.store_id, v_staff.staff_id, v_reader.id, v_due, v_cur, v_ctid) returning id into v_id;
+    insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
+    values (v_staff.store_id, v_staff.staff_id, 'card_started', 'sale', p_sale::text,
+      jsonb_build_object('order_no', v_sale.order_no, 'amount_ore', v_due, 'attempt', v_id));
+    return jsonb_build_object('attempt_id', v_id, 'status', 'pending', 'message', 'waiting for the card');
+  end if;
+
+  -- The reader did not take it (offline, busy, ...). Keep a record and tell the till why.
+  insert into public.card_attempts (sale_id, store_id, staff_id, reader_id, amount_ore, currency, status, failure_reason, finished_at)
+  values (p_sale, v_staff.store_id, v_staff.staff_id, v_reader.id, v_due, v_cur, 'failed',
+          private.sumup_reason(v_res.status, v_res.body), now()) returning id into v_id;
+  return jsonb_build_object('attempt_id', v_id, 'status', 'failed',
+    'message', 'The card reader did not start the payment. Check it is switched on and online, then try again.');
+end $$;
+
+revoke all on function private.still_to_pay(uuid) from public, anon, authenticated;
+revoke all on function public.pay_giftcard(text, uuid, text) from public, anon;
+grant execute on function public.pay_giftcard(text, uuid, text) to authenticated;

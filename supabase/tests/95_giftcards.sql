@@ -183,3 +183,94 @@ set role anon;
 select t.expect_error(format('select public.check_gift_card(%L, %L)', 'x', 'HGC-2222-2222'), 'permission denied');
 select t.expect_error(format('select public.gift_card_codes_for_sale(%L, %L)', 'x', gen_random_uuid()), 'permission denied');
 reset role;
+
+-- ===== Task 2: paying with gift cards =====
+-- A paired card reader for this shop (the SumUp stand-in answers; secrets are in the Vault since 40_card).
+insert into public.card_readers (store_id, sumup_reader_id, name) values ('95000000-0000-0000-0000-000000000095', 'rdr_GIFT95', 'Counter');
+create function t.sell_card(p_value int) returns text language plpgsql as $$
+declare r jsonb;
+begin
+  r := public.create_sale(t.gtok(), 'takeaway', jsonb_build_array(t.card(p_value)));
+  perform public.pay_cash(t.gtok(), (r->>'sale_id')::uuid, p_value);
+  return public.gift_card_codes_for_sale(t.gtok(), (r->>'sale_id')::uuid)->0->>'code';
+end $$;
+create function t.order(variadic p_items text[]) returns uuid language sql as $$
+  select (public.create_sale(t.gtok(), 'takeaway', (select jsonb_agg(t.food(i)) from unnest(p_items) i))->>'sale_id')::uuid $$;
+grant execute on function t.sell_card(int), t.order(text[]) to authenticated;
+
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000095b';
+do $$
+declare tok text := t.gtok(); a text; b text; c text; o uuid; j jsonb; card_a uuid;
+begin
+  a := t.sell_card(10000);
+  card_a := (public.check_gift_card(tok, a)->>'card_id')::uuid;
+  -- 65 kr burger with a 100 kr card: paid, 35 kr left; the kitchen gets it.
+  o := t.order('g_burger');
+  j := public.pay_giftcard(tok, o, a);
+  if not (j->>'ok')::boolean or (j->>'used_ore')::int <> 6500 or (j->>'balance_ore')::int <> 3500 or (j->>'still_to_pay_ore')::int <> 0 or not (j->>'paid')::boolean
+    then raise exception 'first payment wrong: %', j; end if;
+  if (select status from public.sales where id = o) <> 'paid' or not exists (select 1 from public.kitchen_tickets where sale_id = o) then raise exception 'not paid'; end if;
+  if (select method || ':' || amount_ore || ':' || external_ref from public.payments where sale_id = o) <> 'giftcard:6500:' || card_a then raise exception 'payment row wrong'; end if;
+  perform t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', tok, o, a), 'this order is already paid or cancelled');
+
+  -- 2 cokes (50 kr): the card has 35 kr; 15 kr still to pay in cash.
+  o := t.order('g_coke', 'g_coke');
+  j := public.pay_giftcard(tok, o, a);
+  if (j->>'used_ore')::int <> 3500 or (j->>'balance_ore')::int <> 0 or (j->>'still_to_pay_ore')::int <> 1500 or (j->>'paid')::boolean then raise exception 'second payment wrong: %', j; end if;
+  if (select status from public.sales where id = o) <> 'pending' then raise exception 'must still be open'; end if;
+  perform t.expect_error(format('select public.pay_cash(%L, %L, 1000)', tok, o), 'the cash given is less than the total');
+  if (public.pay_cash(tok, o, 2000)->>'change_ore')::int <> 500 then raise exception 'change wrong'; end if;
+  if (select array_agg(method || ':' || amount_ore order by created_at, method desc) from public.payments where sale_id = o) <> array['giftcard:3500', 'cash:1500']
+    then raise exception 'payments wrong'; end if;
+  -- Empty now.
+  o := t.order('g_coke');
+  if public.pay_giftcard(tok, o, a)->>'reason' <> 'empty' then raise exception 'empty card used'; end if;
+  if public.pay_giftcard(tok, o, 'HGC-2222-2222')->>'reason' <> 'unknown' then raise exception 'unknown card used'; end if;
+  perform public.cancel_sale(tok, o);
+
+  -- Two cards on one order; the same card twice is refused.
+  b := t.sell_card(3000);
+  c := t.sell_card(5000);
+  o := t.order('g_burger');
+  j := public.pay_giftcard(tok, o, b);
+  if (j->>'used_ore')::int <> 3000 or (j->>'still_to_pay_ore')::int <> 3500 then raise exception 'card b wrong: %', j; end if;
+  if public.pay_giftcard(tok, o, b)->>'reason' <> 'already_used' then raise exception 'same card twice'; end if;
+  j := public.pay_giftcard(tok, o, c);
+  if (j->>'used_ore')::int <> 3500 or (j->>'balance_ore')::int <> 1500 or not (j->>'paid')::boolean then raise exception 'card c wrong: %', j; end if;
+  insert into t.vars values ('g_two_cards_sale', o), ('g_code_b', b), ('g_code_c', c), ('g_code_a', a);
+
+  -- Cancelling an order paid partly by card puts the money back on the card.
+  o := t.order('g_coke');
+  j := public.pay_giftcard(tok, o, c);
+  if (j->>'used_ore')::int <> 1500 or (j->>'still_to_pay_ore')::int <> 1000 then raise exception 'card c again wrong: %', j; end if;
+  perform public.cancel_sale(tok, o);
+  if (public.check_gift_card(tok, c)->>'balance_ore')::int <> 1500 then raise exception 'cancel did not give the money back'; end if;
+
+  -- A gift card can't be paid with a gift card.
+  o := (public.create_sale(tok, 'takeaway', jsonb_build_array(t.food('g_coke'), t.card(10000)))->>'sale_id')::uuid;
+  perform t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', tok, o, c), 'a gift card can''t be paid with a gift card');
+  perform public.cancel_sale(tok, o);
+
+  -- At most 5 gift card payments on one order.
+  o := t.order('g_burger');
+  for i in 1..5 loop perform public.pay_giftcard(tok, o, t.sell_card(100)); end loop;
+  perform t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', tok, o, t.sell_card(100)), 'at most 5 gift card payments on one order');
+
+  -- Card for the rest: the reader is asked for what is still to pay, not the whole order.
+  perform t.sumup_says('POST', '%/readers/rdr_GIFT95/checkout', 201, '{"data":{"client_transaction_id":"ctid-gift-1"}}');
+  j := public.card_start(tok, o);
+  if (select amount_ore from public.card_attempts where id = (j->>'attempt_id')::uuid) <> 6000 then raise exception 'card amount wrong'; end if;
+  if ((select content from t.last_call())::jsonb #>> '{total_amount,value}')::int <> 6000 then raise exception 'reader asked for the wrong amount'; end if;
+  -- While the reader waits, no gift card may be used.
+  perform t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', tok, o, c), 'still waiting on the reader');
+end $$;
+reset role;
+do $$ begin
+  if exists (select 1 from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
+    then raise exception 'hash mismatch'; end if;
+  if (select count(*) from public.audit_log where action = 'gift_card_used') < 5 then raise exception 'uses not logged'; end if;
+  if (select private.gift_card_balance(card_id) from public.gift_card_moves where kind = 'cancel' limit 1) <> 1500 then raise exception 'ledger balance wrong'; end if;
+end $$;
+set role anon;
+select t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', 'x', gen_random_uuid(), 'HGC-2222-2222'), 'permission denied');
+reset role;
