@@ -51,8 +51,8 @@ do $$ begin
 end $$;
 -- Even with their own valid PIN sign-in, they can't move the first shop's orders.
 do $$ declare ss record; begin
-  perform public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Olga', 'cashier', '4444', true);
-  select * into ss from public.start_staff_session((select id from public.staff where display_name = 'Olga'), '4444');
+  perform public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Olga', 'cashier', '444400', true);
+  select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select id from public.staff where display_name = 'Olga')), '444400');
   if not ss.ok then raise exception 'Olga should get a ticket'; end if;
   perform t.expect_error(format('select public.set_ticket_status(%L, %L, %L)', ss.token,
     (select v from t.vars where k='k_sale'), 'new'), 'order not found');

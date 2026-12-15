@@ -21,8 +21,8 @@ do $$
 declare s uuid := '30000000-0000-0000-0000-000000000003'; cb uuid; cs uuid; cm uuid; g uuid; g2 uuid;
         burger uuid; fries uuid; large uuid; coke uuid; shake uuid; meal uuid; cheese uuid;
 begin
-  insert into t.vars values ('cashier', public.upsert_staff(s, null, 'Cass', 'cashier', '1234', true));
-  insert into t.vars values ('manager', public.upsert_staff(s, null, 'Max', 'manager', '9999', true));
+  insert into t.vars values ('cashier', public.upsert_staff(s, null, 'Cass', 'cashier', '123400', true));
+  insert into t.vars values ('manager', public.upsert_staff(s, null, 'Max', 'manager', '999900', true));
   cb := public.save_category(s, null, 'Burgers', 1, true);
   cs := public.save_category(s, null, 'Sides', 2, true);
   cm := public.save_category(s, null, 'Meals', 3, true);
@@ -65,9 +65,9 @@ declare
   s_drink text := (select v from t.vars where k='slot_drink');
 begin
   -- Staff tickets
-  select * into ss from public.start_staff_session((select v from t.vars where k='cashier')::uuid, '0000');
+  select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select v from t.vars where k='cashier')::uuid), '000000');
   if ss.ok or ss.token is not null then raise exception 'wrong PIN must not give a ticket'; end if;
-  select * into ss from public.start_staff_session((select v from t.vars where k='cashier')::uuid, '1234');
+  select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select v from t.vars where k='cashier')::uuid), '123400');
   if not ss.ok or length(ss.token) <> 64 or ss.member_role <> 'cashier' then raise exception 'correct PIN should give a ticket'; end if;
   tok := ss.token;
   insert into t.vars values ('token', tok);
@@ -163,7 +163,7 @@ reset role;
 -- A ticket only works from the account that created it.
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f1';
 do $$ declare ss record; begin
-  select * into ss from public.start_staff_session((select v from t.vars where k='cashier')::uuid, '1234');
+  select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select v from t.vars where k='cashier')::uuid), '123400');
   update t.vars set v = ss.token where k = 'token';
 end $$;
 reset role;

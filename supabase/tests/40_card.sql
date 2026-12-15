@@ -192,7 +192,7 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4';
 do $$ declare ss record; begin
   if (select count(*) from public.card_attempts) + (select count(*) from public.card_readers) <> 0 then raise exception 'other shop must see nothing'; end if;
   perform t.expect_error(format('select public.card_status(%L)', '30000000-0000-0000-0000-000000000003'), 'not allowed');
-  select * into ss from public.start_staff_session((select id from public.staff where display_name = 'Olga'), '4444');
+  select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = (select id from public.staff where display_name = 'Olga')), '444400');
   perform t.expect_error(format('select public.card_check(%L, %L)', ss.token, (select v from t.vars where k='cancel_att')), 'card payment not found');
   perform t.expect_error(format('select public.card_cancel(%L, %L)', ss.token, (select v from t.vars where k='cancel_att')), 'card payment not found');
   perform t.expect_error(format('select public.card_start(%L, %L)', ss.token, (select v from t.vars where k='mismatch_sale')), 'order not found');

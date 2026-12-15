@@ -18,8 +18,8 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6';
 do $$
 declare s uuid := '60000000-0000-0000-0000-000000000006'; cb uuid; g uuid; burger uuid; fries uuid; coke uuid; meal uuid;
 begin
-  insert into t.vars values ('z_ann', public.upsert_staff(s, null, 'Ann', 'cashier', '1111', true));
-  insert into t.vars values ('z_bo', public.upsert_staff(s, null, 'Bo', 'manager', '2222', true));
+  insert into t.vars values ('z_ann', public.upsert_staff(s, null, 'Ann', 'cashier', '111100', true));
+  insert into t.vars values ('z_bo', public.upsert_staff(s, null, 'Bo', 'manager', '222200', true));
   cb := public.save_category(s, null, 'Food', 1, true);
   g := public.save_modifier_group(s, null, 'Extras', null, '[{"name":"Cheese","price_ore":500}]');
   burger := public.save_item(s, null, cb, 'Burger', 'item', 6500, true, 1, array[g], null);
@@ -45,8 +45,8 @@ declare
   cheese text := (select v from t.vars where k='z_cheese');
   ta text; tb text; r jsonb; s1 uuid; s3 uuid;
 begin
-  ta := (select token from public.start_staff_session(ann, '1111'));
-  tb := (select token from public.start_staff_session(bo, '2222'));
+  ta := (select token from public.start_staff_session_by_code((select store_id from public.staff where id = ann), '111100'));
+  tb := (select token from public.start_staff_session_by_code((select store_id from public.staff where id = bo), '222200'));
   insert into t.vars values ('z_ta', ta), ('z_tb', tb);
   -- 1: eat in, 2 × burger with cheese + fries = 170 kr cash
   r := public.create_sale(ta, 'eat_in', jsonb_build_array(
@@ -79,13 +79,13 @@ begin
   s3 := (r->>'sale_id')::uuid;
   x := public.x_report(ta);
   if jsonb_array_length(x->'pending') <> 1 or (x->'pending'->0->>'order_no')::int <> 3 then raise exception 'X must list the open order: %', x->'pending'; end if;
-  perform t.expect_error(format('select public.close_day(%L, 0, 0, null, %L, %L, 0)', ta, bo, '2222'), 'open orders');
+  perform t.expect_error(format('select public.close_day(%L, 0, 0, null, %L, %L, 0)', ta, bo, '222200'), 'open orders');
   perform public.cancel_sale(ta, s3);
   -- 4: Bo sells fries 30 kr cash, takeaway
   r := public.create_sale(tb, 'takeaway', jsonb_build_array(jsonb_build_object('item_id', fries)));
   perform public.pay_cash(tb, (r->>'sale_id')::uuid, 3000);
   -- 5: refund of one burger with cheese from order 1 (70 kr cash), approved by Bo
-  r := public.create_refund(ta, s1, '[{"line_no":1,"qty":1}]', 'Dropped it', 'cash', bo, '2222');
+  r := public.create_refund(ta, s1, '[{"line_no":1,"qty":1}]', 'Dropped it', 'cash', bo, '222200');
   if not (r->>'ok')::boolean then raise exception 'refund failed: %', r; end if;
 
   -- X report figures
@@ -116,18 +116,18 @@ begin
   insert into t.vars values ('z_x1', rep::text);
 
   -- Close day 1: starting cash 1000 kr; expected 1000 + 200 − 70 = 1130 kr; counted 1120 (10 short).
-  perform t.expect_error(format('select public.close_day(%L, 112000, 12000, %L, %L, %L, null)', ta, 'Wrong change', bo, '2222'), 'starting cash');
-  perform t.expect_error(format('select public.close_day(%L, 112000, 12000, null, %L, %L, 100000)', ta, bo, '2222'), 'why the cash is short');
-  perform t.expect_error(format('select public.close_day(%L, 112000, 12000, %L, %L, %L, 100000)', ta, '  ', bo, '2222'), 'why the cash is short');
-  perform t.expect_error(format('select public.close_day(%L, 112000, 112001, %L, %L, %L, 100000)', ta, 'Wrong change', bo, '2222'), 'more to the bank');
-  perform t.expect_error(format('select public.close_day(%L, -1, 0, %L, %L, %L, 100000)', ta, 'Wrong change', bo, '2222'), 'between 0 and');
-  z := public.close_day(ta, 112000, 12000, 'Wrong change', ann, '1111', 100000);
+  perform t.expect_error(format('select public.close_day(%L, 112000, 12000, %L, %L, %L, null)', ta, 'Wrong change', bo, '222200'), 'starting cash');
+  perform t.expect_error(format('select public.close_day(%L, 112000, 12000, null, %L, %L, 100000)', ta, bo, '222200'), 'why the cash is short');
+  perform t.expect_error(format('select public.close_day(%L, 112000, 12000, %L, %L, %L, 100000)', ta, '  ', bo, '222200'), 'why the cash is short');
+  perform t.expect_error(format('select public.close_day(%L, 112000, 112001, %L, %L, %L, 100000)', ta, 'Wrong change', bo, '222200'), 'more to the bank');
+  perform t.expect_error(format('select public.close_day(%L, -1, 0, %L, %L, %L, 100000)', ta, 'Wrong change', bo, '222200'), 'between 0 and');
+  z := public.close_day(ta, 112000, 12000, 'Wrong change', ann, '111100', 100000);
   if z->>'reason' <> 'not_manager' then raise exception 'a cashier cannot approve: %', z; end if;
-  z := public.close_day(ta, 112000, 12000, 'Wrong change', bo, '0000', 100000);
+  z := public.close_day(ta, 112000, 12000, 'Wrong change', bo, '000000', 100000);
   if z->>'reason' <> 'invalid' then raise exception 'wrong PIN: %', z; end if;
   if t.failed(bo) <> 1 then raise exception 'a wrong PIN must count'; end if;
   if exists (select 1 from public.z_reports where store_id = '60000000-0000-0000-0000-000000000006') then raise exception 'no Z without approval'; end if;
-  z := public.close_day(ta, 112000, 12000, 'Wrong change', bo, '2222', 100000);
+  z := public.close_day(ta, 112000, 12000, 'Wrong change', bo, '222200', 100000);
   if not (z->>'ok')::boolean or (z->>'z_no')::int <> 1 then raise exception 'Z1: %', z; end if;
   select * into zr from public.z_reports where id = (z->>'z_id')::uuid;
   if zr.opening_ore <> 100000 or zr.expected_ore <> 113000 or zr.counted_ore <> 112000 or zr.difference_ore <> -1000
@@ -145,12 +145,12 @@ begin
      or (x->'report'->'sales'->>'count')::int <> 0 then raise exception 'X after Z1: %', x; end if;
 
   -- Period 2: refund of fries from order 1 (an order on Z1) lands here; a new burger sale 65 kr cash.
-  r := public.create_refund(ta, s1, '[{"line_no":3,"qty":1}]', 'Cold fries', 'cash', bo, '2222');
+  r := public.create_refund(ta, s1, '[{"line_no":3,"qty":1}]', 'Cold fries', 'cash', bo, '222200');
   if not (r->>'ok')::boolean then raise exception 'second refund: %', r; end if;
   r := public.create_sale(ta, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', (select v from t.vars where k='z_burger'))));
   perform public.pay_cash(ta, (r->>'sale_id')::uuid, 6500);
   -- expected 1000 + 65 − 30 = 1035 kr; counted exactly → no reason needed
-  z := public.close_day(ta, 103500, 3500, null, bo, '2222', null);
+  z := public.close_day(ta, 103500, 3500, null, bo, '222200', null);
   if not (z->>'ok')::boolean or (z->>'z_no')::int <> 2 then raise exception 'Z2: %', z; end if;
   select * into zr from public.z_reports where id = (z->>'z_id')::uuid;
   if zr.difference_ore <> 0 or zr.reason is not null or zr.opening_ore <> 100000 or zr.next_opening_ore <> 100000
@@ -161,8 +161,8 @@ begin
   end if;
 
   -- Z3: nothing sold; over needs a reason too.
-  perform t.expect_error(format('select public.close_day(%L, 100500, 0, null, %L, %L, null)', ta, bo, '2222'), 'why the cash is over');
-  z := public.close_day(ta, 100000, 0, null, bo, '2222', null);
+  perform t.expect_error(format('select public.close_day(%L, 100500, 0, null, %L, %L, null)', ta, bo, '222200'), 'why the cash is over');
+  z := public.close_day(ta, 100000, 0, null, bo, '222200', null);
   select * into zr from public.z_reports where id = (z->>'z_id')::uuid;
   if zr.z_no <> 3 or zr.to_seq <> zr.from_seq - 1 or (zr.report->'sales'->>'count')::int <> 0 then raise exception 'empty Z3: %', row_to_json(zr); end if;
 
