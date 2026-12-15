@@ -36,3 +36,19 @@ export function staffPayload(storeId: string, form: StaffForm) {
     p_active: form.active,
   }
 }
+
+/** A sign-in code is exactly 6 numbers. */
+export function isValidCode(code: string): boolean {
+  return /^[0-9]{6}$/.test(code)
+}
+
+export function codeResultMessage(reason: string): string {
+  if (reason === 'paused') return 'Too many wrong codes. The till is paused for a moment — try again in a minute.'
+  if (reason === 'use_code') return 'You already have a code. Use it on the first screen.'
+  return 'That code is not right. Please try again.'
+}
+
+/** The database answers "not allowed" when the back office was closed or timed out on this till. */
+export function backOfficeError(message: string): string {
+  return /not allowed/.test(message) ? 'Back office closed — enter a manager code again.' : message
+}

@@ -173,3 +173,38 @@ describe('end of day api', () => {
     expect(r[0].net_ore).toBe(22900)
   })
 })
+
+describe('code sign-in api', () => {
+  function rec(data: unknown = null) {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data, error: null }) } }
+    return { calls, api: makeApi(db) }
+  }
+  it('signs in by code with only the shop and the code, and returns the first row', async () => {
+    const { calls, api } = rec([{ ok: true, token: 't', member_id: 'a', member_name: 'Ann', member_role: 'cashier', reason: 'ok' }])
+    const r = await api.startSessionByCode('s1', '111111')
+    expect(calls).toEqual([['start_staff_session_by_code', { p_store: 's1', p_code: '111111' }]])
+    expect(r.member_name).toBe('Ann')
+  })
+  it('treats an empty answer as a wrong code', async () => {
+    const r = await rec([]).api.startSessionByCode('s1', '111111')
+    expect(r).toMatchObject({ ok: false, token: null, reason: 'invalid' })
+  })
+  it('lists who still needs a code', async () => {
+    const { calls, api } = rec([{ id: 'e', display_name: 'Eve' }])
+    expect(await api.staffWithoutCode('s1')).toEqual([{ id: 'e', display_name: 'Eve' }])
+    expect(calls).toEqual([['staff_without_code', { p_store: 's1' }]])
+  })
+  it('sets your own code, opens and closes the back office', async () => {
+    const { calls, api } = rec()
+    await api.setOwnCode('tok', '555555')
+    await api.openBackOffice('tok')
+    await api.closeBackOffice('s1')
+    expect(calls).toEqual([['set_own_code', { p_token: 'tok', p_code: '555555' }], ['open_back_office', { p_token: 'tok' }],
+      ['close_back_office', { p_store: 's1' }]])
+  })
+  it('maps an expired sign-in when setting a code', async () => {
+    const db: any = { rpc: () => Promise.resolve({ data: null, error: { message: 'your PIN sign-in has expired; please enter your PIN again' } }) }
+    await expect(makeApi(db).setOwnCode('tok', '555555')).rejects.toBeInstanceOf(SessionExpired)
+  })
+})

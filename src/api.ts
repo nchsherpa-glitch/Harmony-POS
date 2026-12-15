@@ -239,6 +239,29 @@ export function makeApi(db: SupabaseClient) {
       const row = (Array.isArray(data) ? data[0] : data) as StaffSession | undefined
       return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid' }
     },
+    async startSessionByCode(storeId: string, code: string): Promise<StaffSession> {
+      const { data, error } = await db.rpc('start_staff_session_by_code', { p_store: storeId, p_code: code })
+      if (error) throw plain(error)
+      const row = (Array.isArray(data) ? data[0] : data) as StaffSession | undefined
+      return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid' }
+    },
+    async staffWithoutCode(storeId: string): Promise<{ id: string; display_name: string }[]> {
+      const { data, error } = await db.rpc('staff_without_code', { p_store: storeId })
+      if (error) throw plain(error)
+      return (data ?? []) as { id: string; display_name: string }[]
+    },
+    async setOwnCode(token: string, code: string) {
+      const { error } = await db.rpc('set_own_code', { p_token: token, p_code: code })
+      if (error) throw plain(error)
+    },
+    async openBackOffice(token: string) {
+      const { error } = await db.rpc('open_back_office', { p_token: token })
+      if (error) throw plain(error)
+    },
+    async closeBackOffice(storeId: string) {
+      const { error } = await db.rpc('close_back_office', { p_store: storeId })
+      if (error) throw plain(error)
+    },
     async endStaffSession(token: string) {
       await db.rpc('end_staff_session', { p_token: token })
     },
