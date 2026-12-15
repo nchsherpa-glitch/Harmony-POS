@@ -260,3 +260,21 @@ table.orders tr.faded { color: var(--muted); }
 .disc-row .link { padding: 0 6px; font-size: 1.1em; }
 .line-disc { font-size: 0.85em; margin-right: 6px; }
 .r-disc { font-style: italic; }
+.list-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e3e8f2; }
+.subform { margin-top: 16px; padding: 16px; border: 2px solid var(--cobalt); border-radius: 12px; }
+.onoff { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.onoff.on { background: var(--lime); color: var(--ink); }
+.onoff.off { background: #e3e8f2; color: var(--muted); }
+/* Voucher card: 85 × 55 mm look on screen and on paper */
+.voucher-card { width: 300px; margin: 16px auto; padding: 18px; border: 3px solid var(--cobalt); border-radius: 14px; text-align: center; background: var(--snow); color: var(--ink); }
+.voucher-card .v-shop { font-weight: 800; color: var(--cobalt); }
+.voucher-card .v-name { font-size: 20px; font-weight: 800; margin-top: 6px; }
+.voucher-card .v-value { font-size: 26px; font-weight: 900; background: var(--lime); display: inline-block; padding: 2px 12px; border-radius: 8px; margin: 8px 0; }
+.voucher-card .v-qr svg { width: 160px; height: 160px; }
+.voucher-card .v-code { font-family: ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 800; letter-spacing: 2px; }
+.voucher-card .v-until { color: var(--muted); margin-top: 4px; }
+#vprint { display: none; }
+@media print {
+  body.printing-voucher > *:not(#vprint) { display: none !important; }
+  body.printing-voucher #vprint { display: block !important; }
+}
