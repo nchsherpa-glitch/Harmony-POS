@@ -408,7 +408,8 @@ begin
       v_aid := (v_d->>'approval_id')::uuid;
       select a.manager_id into v_mgr from private.discount_approvals a
       where a.id = v_aid and a.store_id = v_store and a.staff_id = v_staff.staff_id and a.user_id = auth.uid()
-        and a.used_sale is null and a.expires_at > now() and not (a.id = any(v_appr))
+        and (a.used_sale is null or exists (select 1 from public.sales u where u.id = a.used_sale and u.status = 'cancelled'))
+        and a.expires_at > now() and not (a.id = any(v_appr))
       for update;
       if v_mgr is null then raise exception 'a manager must approve a custom discount'; end if;
       v_appr := v_appr || v_aid;

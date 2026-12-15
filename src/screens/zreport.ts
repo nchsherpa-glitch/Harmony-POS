@@ -50,11 +50,16 @@ export function reportHtml(v: ReportView, storeName: string, settings: StoreSett
       <hr />
       ${line('Eat in', r.dine.eat_in_ore)}${line('Takeaway', r.dine.takeaway_ore)}
       ${line(`Cancelled orders (${r.cancelled.count})`, r.cancelled.total_ore)}
+      ${r.discounts && r.discounts.count ? `<hr />
+        ${line(`Discounts (${r.discounts.count})`, minus(r.discounts.amount_ore), 'r-total')}
+        ${r.discounts.by_name.map((d) => line(`${d.source === 'voucher' ? 'Voucher: ' : ''}${d.name} (${d.count})`, minus(d.amount_ore))).join('')}
+        ${r.discounts.by_staff.map((d) => line(`${d.name}: ${d.count} discount${d.count === 1 ? '' : 's'}`, minus(d.amount_ore))).join('')}
+        ${r.discounts.refunded_ore ? line('Of which on refunded items', r.discounts.refunded_ore) : ''}` : ''}
       <hr />
       <b>Staff</b>
       ${r.staff.map((s) => line(`${s.name}: ${s.sales_count} sales${s.refunds_count ? `, ${s.refunds_count} refunds` : ''}`, s.sales_ore - s.refunds_ore)).join('') || '<div class="r-small">—</div>'}
       <hr />
-      <b>Items sold</b>
+      <b>Items sold</b> <span class="r-small">(menu prices, before discounts)</span>
       ${items.map((i, n) => line(`${i.qty} × ${i.name}${kindLabel(i.line_type)}`, i.amount_ore, n >= PRINTED_ITEMS ? 'no-print' : '')).join('') || '<div class="r-small">—</div>'}
       ${items.length > PRINTED_ITEMS ? `<div class="r-small print-only">… and ${items.length - PRINTED_ITEMS} more (see the screen)</div>` : ''}
       <hr />

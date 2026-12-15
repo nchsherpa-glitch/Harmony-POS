@@ -11,11 +11,19 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
                             refundOf?: { order_no: number; business_day: string }): string {
   const isRefund = sale.kind === 'refund'
   const children = (no: number) => sale.lines.filter((l) => l.parent_line_no === no)
+  const discounts = sale.discounts ?? []
+  const minus = (label: string, ore: number) => `<div class="r-line r-disc"><span>${esc(label)}</span><span>−${formatKr(ore)}</span></div>`
+  // Under an item: its own discounts on a sale; on a refund, the share of the discount that is not paid back.
+  const lineDiscounts = (l: SaleLine) => isRefund
+    ? (l.discount_ore ? minus('Discount given', l.discount_ore) : '')
+    : discounts.filter((d) => d.line_no === l.line_no).map((d) => minus(`Discount: ${d.name}`, d.amount_ore)).join('')
+  const orderDiscounts = isRefund ? [] : discounts.filter((d) => d.line_no === null)
+  const subtotal = sale.lines.reduce((a, l) => a + l.line_total_ore, 0)
   const lineHtml = (l: SaleLine, depth: number): string => {
     const label = l.line_type === 'choice' ? `${l.slot_name}: ${l.name}` : l.line_type === 'extra' ? `+ ${l.name}` : `${l.qty} × ${l.name}`
     const price = depth === 0 || l.line_total_ore ? formatKr(l.line_total_ore) : ''
     return `<div class="r-line d${depth}"><span>${esc(label)}</span><span>${price}</span></div>` +
-      children(l.line_no).map((c) => lineHtml(c, depth + 1)).join('')
+      children(l.line_no).map((c) => lineHtml(c, depth + 1)).join('') + (depth === 0 ? lineDiscounts(l) : '')
   }
   const cash = sale.payments.find((p) => p.method === 'cash')
   return `
@@ -31,6 +39,8 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
       <hr />
       ${sale.lines.filter((l) => l.parent_line_no === null).map((l) => lineHtml(l, 0)).join('')}
       <hr />
+      ${!isRefund && discounts.length ? `<div class="r-line"><span>Subtotal</span><span>${formatKr(subtotal)}</span></div>
+        ${orderDiscounts.map((d) => minus(d.name, d.amount_ore)).join('')}` : ''}
       <div class="r-line r-total"><span>${isRefund ? 'Refunded' : 'Total'}</span><span>${isRefund ? '−' : ''}${formatKr(sale.total_ore)}</span></div>
       <div class="r-line"><span>Heraf moms ${String(sale.vat_rate).replace('.', ',')}%</span><span>${formatKr(sale.vat_ore)}</span></div>
       ${cash && isRefund ? `<div class="r-line"><span>Cash back</span><span>${formatKr(cash.amount_ore)}</span></div>` : ''}

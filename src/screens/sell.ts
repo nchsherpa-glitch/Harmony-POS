@@ -1,5 +1,7 @@
-import { SessionExpired, type Api, type CardStatus, type CreatedSale, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type StaffSession, type StoreSettings } from '../api'
-import { basketTotals, describeLine, lineUnitOre, toSalePayload, type BasketChoice, type BasketLine } from '../basket'
+import { SessionExpired, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
+import { describeLine, lineUnitOre, toSalePayload, vatFromGross, type BasketChoice, type BasketLine } from '../basket'
+import { applyDiscounts, discountLabel, MAX_DISCOUNTS, parseDiscountValue, toDiscountPayload, toDiscountReqs, type BasketDiscount, type DiscountKind } from '../discount'
+import { pinResultMessage } from '../logic'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
 import { receiptScreen } from './receipt'
@@ -24,14 +26,21 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   let dine: Dine = 'takeaway'
   let currentCat: string | null = null
   let nextKey = 1
+  // Discounts on this order. An item discount follows its basket line (lineKey), wherever that line moves.
+  type TillDiscount = BasketDiscount & { lineKey?: string; voucher_id?: string }
+  let discounts: TillDiscount[] = []
+  let presets: Discount[] = []
+  let staff: Staff[] = []
 
   mount('<div class="card"><p class="hint">Loading menu…</p></div>')
   try {
     ;[menu, settings] = await Promise.all([api.getMenu(m.store_id), api.getSettings(m.store_id)])
     // Card payments are optional: if they are not set up (or can't be checked), the till still sells for cash.
-    ;[card, openCards] = await Promise.all([
+    ;[card, openCards, presets, staff] = await Promise.all([
       api.cardStatus(m.store_id).catch(() => null),
       api.openCardAttempts(m.store_id).catch(() => []),
+      api.listDiscounts(m.store_id).catch(() => []),
+      api.listStaff(m.store_id).catch(() => []),
     ])
   } catch (e) {
     mount('<div class="card narrow"><h1>Problem</h1><div class="msg error"></div><button class="link" id="back">← Back</button></div>')
@@ -54,10 +63,33 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     showMessage(msgEl, (e as Error).message)
   }
 
+  // ---------------- Discounts ----------------
+  /** The discounts as create_sale wants them: item discounts point at their line's place in the basket. */
+  function liveDiscounts(): BasketDiscount[] {
+    if (!basket.length) discounts = []
+    discounts = discounts.filter((d) => !d.lineKey || basket.some((l) => l.key === d.lineKey))
+    return discounts.map(({ lineKey, voucher_id, ...d }) =>
+      (lineKey ? { ...d, line: basket.findIndex((l) => l.key === lineKey) } : d) as BasketDiscount)
+  }
+  /** Same rule as the database; throws 'nothing left to discount'. */
+  const priced = () => applyDiscounts(basket.map((l) => lineUnitOre(l, menu) * l.qty), toDiscountReqs(liveDiscounts()))
+
   // ---------------- Main screen ----------------
   function draw(notice = '') {
     const items = menu.items.filter((i) => i.category_id === currentCat)
-    const totals = basketTotals(basket, menu, settings.tax_rate)
+    let calc = { amounts: [] as number[], perLine: [] as number[], total: 0 }
+    let warn = ''
+    for (;;) {
+      try { calc = priced(); break } catch {
+        // A smaller order can leave nothing for the last discount: take it off and say so.
+        discounts.pop(); warn = 'There was nothing left to discount, so the last discount was taken off.'
+      }
+    }
+    const totals = { total_ore: calc.total, vat_ore: vatFromGross(calc.total, settings.tax_rate) }
+    const discRow = (d: TillDiscount, i: number) => `<div class="disc-row">
+        <span>− ${esc(d.name)} <span class="muted">${discountLabel(d.kind, d.value)}</span></span>
+        <span>−${formatKr(calc.amounts[i] ?? 0)} <button class="link" data-undisc="${i}" aria-label="Remove discount">×</button></span>
+      </div>`
     const root = mount(`
       <div class="sell">
         <section class="sell-menu">
@@ -93,14 +125,19 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
                   <div class="bline-price">${formatKr(lineUnitOre(l, menu) * l.qty)}</div>
                 </div>
                 <div class="qty">
+                  <button class="link line-disc" data-ldisc="${l.key}">Discount</button>
                   <button data-dec="${l.key}" aria-label="One less">−</button><span>${l.qty}</span><button data-inc="${l.key}" aria-label="One more">+</button>
                 </div>
+                ${discounts.map((d, i) => (d.lineKey === l.key ? discRow(d, i) : '')).join('')}
               </div>`
             }).join('') : '<p class="hint">Tap items to add them.</p>'}
           </div>
+          ${discounts.map((d, i) => (d.lineKey ? '' : discRow(d, i))).join('')}
           <div class="total-row"><span>Total</span><span id="total">${formatKr(totals.total_ore)}</span></div>
           <div class="muted" style="text-align:right">incl. moms ${formatKr(totals.vat_ore)}</div>
           <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
+          ${warn ? `<div class="msg error">${esc(warn)}</div>` : ''}
+          <button class="secondary" id="discount" style="width:100%;margin-top:10px" ${basket.length ? '' : 'disabled'}>Discount</button>
           <button class="primary" id="cash" ${basket.length ? '' : 'disabled'}>Cash</button>
           <button class="secondary" id="card" style="width:100%;margin-top:10px" ${basket.length && cardReady() ? '' : 'disabled'}>Card</button>
           ${cardReady() ? '' : '<div class="hint" style="text-align:center;margin-top:4px">Card: no reader set up yet (Back office → Card reader)</div>'}
@@ -136,7 +173,11 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         if (l.qty <= 0) basket = basket.filter((x) => x !== l)
         draw()
       }))
-    root.querySelector('#clear')?.addEventListener('click', () => { basket = []; draw() })
+    root.querySelector('#clear')?.addEventListener('click', () => { basket = []; discounts = []; draw() })
+    root.querySelector('#discount')?.addEventListener('click', () => discountModal())
+    root.querySelectorAll<HTMLButtonElement>('[data-ldisc]').forEach((b) => b.addEventListener('click', () => discountModal(b.dataset.ldisc)))
+    root.querySelectorAll<HTMLButtonElement>('[data-undisc]').forEach((b) =>
+      b.addEventListener('click', () => { discounts.splice(Number(b.dataset.undisc), 1); draw() }))
     root.querySelector('#cash')?.addEventListener('click', () => pay('cash'))
     root.querySelector('#card')?.addEventListener('click', () => pay('card'))
     root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach((b) =>
@@ -247,6 +288,132 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     show()
   }
 
+  // ---------------- Adding a discount ----------------
+  /** Whole order, or one basket line when lineKey is given. */
+  function discountModal(lineKey?: string) {
+    const line = basket.find((l) => l.key === lineKey)
+    const list = presets.filter((p) => p.active && p.applies === (lineKey ? 'item' : 'order'))
+    const box = openModal(`
+      <h2>${line ? `Discount on ${esc(describeLine(line, menu).title)}` : 'Discount on the order'}</h2>
+      <div class="opt-grid">
+        ${list.map((p) => `<button class="item-btn small disc-preset" data-preset="${esc(p.id)}">
+          <span class="item-name">${esc(p.name)}</span><span class="item-price">${discountLabel(p.kind, p.value)}</span></button>`).join('')}
+      </div>
+      ${list.length ? '' : `<p class="hint">No ready-made ${lineKey ? 'item' : 'order'} discounts yet (Back office → Discounts).</p>`}
+      <div class="row" style="margin-top:12px">
+        <button class="secondary" id="custom" style="margin-top:0">Custom…</button>
+        ${lineKey ? '' : '<button class="secondary" id="voucher" style="margin-top:0">Voucher</button>'}
+      </div>
+      <div class="msg hidden" role="alert"></div>
+      <button class="link" id="cancel" style="width:100%">Cancel</button>`)
+    const msg = box.querySelector('.msg')
+    box.querySelector('#cancel')!.addEventListener('click', closeModal)
+    if (discounts.length >= MAX_DISCOUNTS) {
+      showMessage(msg, `At most ${MAX_DISCOUNTS} discounts on one order.`)
+      box.querySelectorAll<HTMLButtonElement>('.disc-preset, #custom, #voucher').forEach((b) => { b.disabled = true })
+      return
+    }
+    box.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => b.addEventListener('click', () => {
+      const p = list.find((x) => x.id === b.dataset.preset)!
+      addDiscount({ source: 'preset', discount_id: p.id, name: p.name, kind: p.kind, value: p.value, lineKey }, msg)
+    }))
+    box.querySelector('#custom')!.addEventListener('click', () => customForm(box, lineKey))
+    box.querySelector('#voucher')?.addEventListener('click', () => voucherForm(box))
+  }
+
+  function addDiscount(d: TillDiscount, msg: Element | null) {
+    discounts.push(d)
+    try { priced() } catch {
+      discounts.pop()
+      return showMessage(msg, 'There is nothing left to discount on this order.')
+    }
+    closeModal(); draw()
+  }
+
+  function customForm(box: HTMLElement, lineKey?: string) {
+    const approvers = staff.filter((s) => s.active && (s.role === 'manager' || s.role === 'owner'))
+    let kind: DiscountKind = 'percent'
+    box.innerHTML = `
+      <h2>Custom discount</h2>
+      <p class="hint">A manager or the owner must approve it with their code.</p>
+      <div class="seg">
+        <button type="button" data-kind="percent" class="on">Percent</button>
+        <button type="button" data-kind="amount">Kroner</button>
+      </div>
+      <label for="dvalue" id="dvlabel">Percent off</label>
+      <input id="dvalue" inputmode="decimal" autocomplete="off" />
+      <label for="dreason">Why?</label>
+      <input id="dreason" maxlength="100" placeholder="e.g. waited too long" />
+      ${approvers.length ? `
+        <label for="dmgr">Manager or owner</label>
+        <select id="dmgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(a.role)})</option>`).join('')}</select>
+        <label for="dcode">Their code</label>
+        <input id="dcode" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />` :
+        '<p class="msg error">There is no manager or owner on the staff list to approve discounts.</p>'}
+      <button class="primary" id="dapprove" ${approvers.length ? '' : 'disabled'}>Approve and add</button>
+      <div class="msg hidden" role="alert"></div>
+      <button class="link" id="cancel" style="width:100%">Cancel</button>`
+    const msg = box.querySelector('.msg.hidden')
+    box.querySelector('#cancel')!.addEventListener('click', closeModal)
+    box.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+      kind = b.dataset.kind as DiscountKind
+      box.querySelectorAll('[data-kind]').forEach((x) => x.classList.toggle('on', x === b))
+      box.querySelector('#dvlabel')!.textContent = kind === 'percent' ? 'Percent off' : 'Kroner off'
+    }))
+    const go = box.querySelector<HTMLButtonElement>('#dapprove')!
+    go.addEventListener('click', async () => {
+      const value = parseDiscountValue(kind, box.querySelector<HTMLInputElement>('#dvalue')!.value)
+      const reason = box.querySelector<HTMLInputElement>('#dreason')!.value.trim()
+      const code = box.querySelector<HTMLInputElement>('#dcode')!.value
+      if (value === null) return showMessage(msg, kind === 'percent' ? 'A percent discount is 1 to 100.' : 'Type an amount between 0,01 and 10.000 kr.')
+      if (reason.length < 3) return showMessage(msg, 'Write why you give this discount.')
+      if (!/^\d{6}$/.test(code)) return showMessage(msg, 'Ask the manager to type their code.')
+      go.disabled = true
+      try {
+        const r = await api.approveDiscount(token, box.querySelector<HTMLSelectElement>('#dmgr')!.value, code)
+        go.disabled = false
+        if (!r.ok) {
+          box.querySelector<HTMLInputElement>('#dcode')!.value = ''
+          return showMessage(msg, r.reason === 'not_manager' ? 'Only an active manager or owner can approve discounts.'
+            : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
+        }
+        addDiscount({ source: 'custom', name: reason, kind, value, approval_id: r.approval_id, lineKey }, msg)
+      } catch (e) { go.disabled = false; handleError(e, msg) }
+    })
+  }
+
+  const VOUCHER_SAYS = {
+    unknown: 'That voucher code is not known.', expired: 'That voucher has expired.',
+    used_up: 'That voucher has been used up.', off: 'That voucher is switched off.',
+  }
+  function voucherForm(box: HTMLElement) {
+    box.innerHTML = `
+      <h2>Voucher</h2>
+      <label for="vcode">Voucher code</label>
+      <input id="vcode" autocomplete="off" autocapitalize="characters" placeholder="HV-XXXX-XXXX" maxlength="20" />
+      <button class="primary" id="vcheck">Use voucher</button>
+      <div class="msg hidden" role="alert"></div>
+      <button class="link" id="cancel" style="width:100%">Cancel</button>`
+    const msg = box.querySelector('.msg.hidden')
+    const input = box.querySelector<HTMLInputElement>('#vcode')!
+    const go = box.querySelector<HTMLButtonElement>('#vcheck')!
+    box.querySelector('#cancel')!.addEventListener('click', closeModal)
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') go.click() })
+    go.addEventListener('click', async () => {
+      const code = input.value.trim()
+      if (!code) return showMessage(msg, 'Type the code from the voucher.')
+      go.disabled = true
+      try {
+        const r = await api.checkVoucher(token, code)
+        go.disabled = false
+        if (!r.ok) return showMessage(msg, VOUCHER_SAYS[r.reason] ?? 'That voucher can\'t be used.')
+        if (discounts.some((d) => d.voucher_id === r.voucher_id)) return showMessage(msg, 'That voucher is already on this order.')
+        addDiscount({ source: 'voucher', code, name: r.name, kind: r.kind, value: r.value, voucher_id: r.voucher_id }, msg)
+      } catch (e) { go.disabled = false; handleError(e, msg) }
+    })
+    input.focus()
+  }
+
   // ---------------- Paying ----------------
   const cardReady = () => !!(card && card.key_set && card.merchant_set && card.reader_id)
 
@@ -255,14 +422,14 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     const box = openModal(`<h2>${kind === 'cash' ? 'Cash' : 'Card'}</h2><p class="hint">Saving the order…</p><div class="msg hidden" role="alert"></div>`)
     let sale: CreatedSale
     try {
-      sale = await api.createSale(token, dine, toSalePayload(basket))
+      sale = await api.createSale(token, dine, toSalePayload(basket), toDiscountPayload(liveDiscounts()))
     } catch (e) {
       handleError(e, box.querySelector('.msg'))
       box.insertAdjacentHTML('beforeend', '<button class="link" id="x" style="width:100%">Close</button>')
       box.querySelector('#x')!.addEventListener('click', closeModal)
       return
     }
-    const shown = basketTotals(basket, menu, settings.tax_rate).total_ore
+    const shown = priced().total
     const changed = shown !== sale.total_ore
     if (kind === 'cash') cashBox(box, sale, changed)
     else cardBox(box, sale, changed)
@@ -271,7 +438,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   /** After a paid order: clear the basket and show the receipt. */
   function paidDone(saleId: string, clearBasket = true) {
     closeModal()
-    if (clearBasket) { basket = []; dine = 'takeaway'; currentCat = visibleCats[0]?.id ?? null }
+    if (clearBasket) { basket = []; discounts = []; dine = 'takeaway'; currentCat = visibleCats[0]?.id ?? null }
     receiptScreen(api, m, saleId, who.member_name ?? '', settings, () => draw())
   }
 

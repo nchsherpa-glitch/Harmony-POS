@@ -307,3 +307,18 @@ begin
   if got <> array[2167, 2166, 2167] then raise exception 'uneven refunds wrong: %', got; end if;
 end $$;
 reset role;
+-- Cancelling the payment and trying again keeps the manager's approval (its order was cancelled, so nothing was given).
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
+do $$
+declare tok text := t.v('d_cash_tok'); a text := t.approve(); r jsonb; d jsonb;
+begin
+  d := jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',500,'reason','Long wait','approval_id',a));
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('d_coke'))), d);
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in',
+    jsonb_build_array(jsonb_build_object('item_id', t.v('d_coke'))), d), 'a manager must approve a custom discount');
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('d_coke'))), d);
+  if (r->>'total_ore')::int <> 2000 then raise exception 'retry after cancel wrong %', r; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+end $$;
+reset role;

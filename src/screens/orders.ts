@@ -141,7 +141,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
           ${items.map((i) => `
             <div class="bline">
               <div class="bline-main">
-                <div><b>${esc(i.title)}</b> <span class="muted">(${formatKr(i.unit_ore)} each, ${i.left} left)</span>
+                <div><b>${esc(i.title)}</b> <span class="muted">(${formatKr(i.unit_ore)} each, ${i.left} left${i.discount_ore ? ', less its share of the discount' : ''})</span>
                   ${i.details.map((d) => `<div class="muted">${esc(d)}</div>`).join('')}</div>
               </div>
               <div class="qty"><button data-dec="${i.line_no}" aria-label="One less">−</button><span id="q${i.line_no}">0</span><button data-inc="${i.line_no}" aria-label="One more">+</button></div>
