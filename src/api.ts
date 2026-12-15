@@ -25,7 +25,9 @@ export interface PinResult {
 
 // ---------- Menu ----------
 export interface Category { id: string; name: string; sort: number; active: boolean }
-export interface MenuItem { id: string; category_id: string; name: string; kind: 'item' | 'meal'; price_ore: number; sort: number; active: boolean }
+export interface MenuItem { id: string; category_id: string; name: string; kind: 'item' | 'meal'; price_ore: number; sort: number; active: boolean
+  /** What goes in it, shown on kitchen tickets ('' = nothing written). */
+  ingredients?: string }
 export interface ExtrasGroup { id: string; name: string; max_select: number | null; sort: number; active: boolean }
 export interface Extra { id: string; group_id: string; name: string; price_ore: number; sort: number; active: boolean }
 export interface ItemGroupLink { item_id: string; group_id: string; sort: number }
@@ -38,12 +40,14 @@ export interface Menu {
 export interface ItemDraft {
   id: string | null; category_id: string; name: string; kind: 'item' | 'meal'; price_ore: number; active: boolean; sort: number
   group_ids: string[]; slots: { name: string; options: { item_id: string; price_ore: number }[] }[]
+  /** Leave out to keep what is there (meal deals have none). */
+  ingredients?: string
 }
 export interface ExtraDraft { id: string | null; name: string; price_ore: number; active: boolean }
 
 const MENU_TABLES: [keyof Menu, string, string][] = [
   ['categories', 'menu_categories', 'id, name, sort, active'],
-  ['items', 'menu_items', 'id, category_id, name, kind, price_ore, sort, active'],
+  ['items', 'menu_items', 'id, category_id, name, kind, price_ore, sort, active, ingredients'],
   ['groups', 'modifier_groups', 'id, name, max_select, sort, active'],
   ['extras', 'modifiers', 'id, group_id, name, price_ore, sort, active'],
   ['links', 'item_modifier_groups', 'item_id, group_id, sort'],
@@ -145,7 +149,8 @@ export type CloseResult =
   | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
 
 export type KitchenStatus = 'new' | 'done' | 'collected'
-export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'>
+export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'> & { item_id?: string | null }
+export interface KitchenToday { business_day: string; items: { item_id: string; qty: number }[] }
 export interface KitchenTicket {
   sale_id: string; status: KitchenStatus; updated_at: string
   order_no: number; dine: 'eat_in' | 'takeaway'; paid_at: string; lines: KitchenLine[]
@@ -250,6 +255,10 @@ export function makeApi(db: SupabaseClient) {
         p_slots: d.kind === 'meal' ? d.slots.map((s) => ({ name: s.name.trim(), options: s.options })) : null,
       })
       if (error) throw plain(error)
+      if (d.ingredients !== undefined) {
+        const r = await db.rpc('set_item_ingredients', { p_store: storeId, p_item: data as string, p_text: d.ingredients.trim() })
+        if (r.error) throw plain(r.error)
+      }
       return data as string
     },
     async setItemActive(storeId: string, itemId: string, active: boolean) {
@@ -481,7 +490,7 @@ export function makeApi(db: SupabaseClient) {
     async getKitchenTickets(storeId: string, sinceIso: string): Promise<KitchenTicket[]> {
       const { data, error } = await db
         .from('kitchen_tickets')
-        .select('sale_id, status, updated_at, sales!inner(order_no, dine, finished_at, sale_lines(line_no, parent_line_no, line_type, slot_name, name, qty))')
+        .select('sale_id, status, updated_at, sales!inner(order_no, dine, finished_at, sale_lines(line_no, parent_line_no, line_type, item_id, slot_name, name, qty))')
         .eq('store_id', storeId)
         .in('status', ['new', 'done'])
         .gte('sales.finished_at', sinceIso)
@@ -496,6 +505,12 @@ export function makeApi(db: SupabaseClient) {
           } as KitchenTicket
         })
         .sort((a, b) => a.paid_at.localeCompare(b.paid_at))
+    },
+    /** How many of each menu item were sold this business day (refunds taken off). Managers only. */
+    async kitchenToday(token: string): Promise<KitchenToday> {
+      const { data, error } = await db.rpc('kitchen_today', { p_token: token })
+      if (error) throw plain(error)
+      return data as KitchenToday
     },
     async setTicketStatus(token: string, saleId: string, status: KitchenStatus) {
       const { error } = await db.rpc('set_ticket_status', { p_token: token, p_sale: saleId, p_status: status })

@@ -233,6 +233,8 @@ export async function menuScreen(api: Api, m: Membership) {
         <label for="i-sort">Position (lower comes first)</label>
         <input id="i-sort" inputmode="numeric" value="${item?.sort ?? menu.items.filter((i) => i.category_id === currentCat).length + 1}" />
         ${!isMeal ? `
+        <label for="i-ingredients">Ingredients (shown to the kitchen)</label>
+        <textarea id="i-ingredients" maxlength="300" rows="2" placeholder="e.g. Smashed beef patty, cheddar, pickles, onion, Buff sauce">${esc(item?.ingredients ?? '')}</textarea>
         <label>Extras offered with this item</label>
         ${menu.groups.length ? menu.groups.map((g) => `
           <label class="check"><input type="checkbox" class="i-group" value="${esc(g.id)}" ${linked.has(g.id) ? 'checked' : ''} /> ${esc(g.name)}</label>`).join('')
@@ -311,6 +313,7 @@ export async function menuScreen(api: Api, m: Membership) {
           active: checked(form, '#i-active'), sort: Number(val(form, '#i-sort')) || 0,
           group_ids: [...form.querySelectorAll<HTMLInputElement>('.i-group:checked')].map((c) => c.value),
           slots,
+          ...(isMeal ? {} : { ingredients: val(form, '#i-ingredients') }),
         })
         currentCat = catId
         await reload(`Saved ${name.trim()}.`)

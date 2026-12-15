@@ -273,3 +273,34 @@ describe('discounts api', () => {
     expect(log.join()).not.toMatch(/\*/)
   })
 })
+
+describe('kitchen extras api', () => {
+  const rec = (data: unknown = null) => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data, error: null }) } }
+    return { calls, api: makeApi(db) }
+  }
+  it('saves the ingredients of a normal item right after the item', async () => {
+    const { calls, api } = rec('id1')
+    await api.saveItem('s1', { id: null, category_id: 'c1', name: 'Classic', kind: 'item', price_ore: 6500, active: true, sort: 1,
+      group_ids: [], slots: [], ingredients: ' Beef, cheddar ' })
+    expect(calls.map((c) => c[0])).toEqual(['save_item', 'set_item_ingredients'])
+    expect(calls[1][1]).toEqual({ p_store: 's1', p_item: 'id1', p_text: 'Beef, cheddar' })
+  })
+  it('leaves ingredients alone when the form has none (meal deals)', async () => {
+    const { calls, api } = rec('id1')
+    await api.saveItem('s1', { id: 'm', category_id: 'c1', name: 'Meal', kind: 'meal', price_ore: 9000, active: true, sort: 1,
+      group_ids: [], slots: [{ name: 'Drink', options: [] }] })
+    expect(calls.map((c) => c[0])).toEqual(['save_item'])
+  })
+  it("asks today's counts with the kitchen sign-in only", async () => {
+    const { calls, api } = rec({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }] })
+    expect(await api.kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }] })
+    expect(calls).toEqual([['kitchen_today', { p_token: 'tok' }]])
+  })
+  it('reads ingredients with the menu and the item of each kitchen line', async () => {
+    const log: string[] = []
+    await makeApi(fakeClient(log)).getMenu('store-1')
+    expect(log.join()).toMatch(/select:id, category_id, name, kind, price_ore, sort, active, ingredients/)
+  })
+})

@@ -1,5 +1,5 @@
-import { SessionExpired, type Api, type KitchenStatus, type KitchenTicket, type Membership, type StaffSession } from '../api'
-import { kitchenRows, newArrivals, waitLabel } from '../kitchen'
+import { SessionExpired, type Api, type KitchenStatus, type KitchenTicket, type KitchenToday, type Membership, type Menu, type StaffSession } from '../api'
+import { kitchenRows, kitchenTally, newArrivals, waitLabel } from '../kitchen'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
 export interface KitchenNav {
@@ -8,6 +8,7 @@ export interface KitchenNav {
 
 const SHOW_HOURS = 18     // older unfinished tickets are hidden so yesterday's never clutter the screen
 const SAFETY_POLL_MS = 20000 // in case a live update is missed (Wi-Fi blip), check anyway every 20 s
+const MENU_REFRESH_MS = 5 * 60000 // picks up new ingredients and menu items without leaving the screen
 
 /** Short "ding" so the kitchen hears a new order. Browsers allow sound because staff tapped their PIN first. */
 function ding() {
@@ -26,6 +27,9 @@ function ding() {
 export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: KitchenNav) {
   const token = who.token!
   let tickets: KitchenTicket[] = []
+  let menu: Menu | null = null, menuAt = 0
+  let today: KitchenToday = { business_day: '', items: [] }
+  let ingredients: Record<string, string> = {}
   let seen: Set<string> | null = null
   const fresh = new Set<string>()
   let loading = false, again = false, live = false
@@ -43,6 +47,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
       <div class="kitchen-cols">
         <section><h2>New <span class="count" id="n-new">0</span></h2><div class="tickets" id="col-new"></div></section>
         <section><h2>Ready to collect <span class="count" id="n-done">0</span></h2><div class="tickets" id="col-done"></div></section>
+        <aside class="tally" aria-label="Today's counts"><h2>Today</h2><div id="tally"></div></aside>
       </div>
     </div>`)
   const msg = root.querySelector('#kmsg')
@@ -82,8 +87,15 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
     loading = true
     try {
       const since = new Date(Date.now() - SHOW_HOURS * 3600000).toISOString()
-      const next = await api.getKitchenTickets(m.store_id, since)
+      const needMenu = !menu || Date.now() - menuAt > MENU_REFRESH_MS
+      const [next, counts, fresh_menu] = await Promise.all([
+        api.getKitchenTickets(m.store_id, since), api.kitchenToday(token), needMenu ? api.getMenu(m.store_id) : Promise.resolve(menu!)])
       if (gone()) return
+      today = counts
+      if (needMenu) {
+        menu = fresh_menu; menuAt = Date.now()
+        ingredients = Object.fromEntries(menu.items.filter((i) => i.ingredients).map((i) => [i.id, i.ingredients!]))
+      }
       const arrived = newArrivals(seen, next.filter((t) => t.status === 'new').map((t) => t.sale_id))
       seen = new Set(next.map((t) => t.sale_id))
       for (const id of arrived) {
@@ -103,7 +115,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
   }
 
   function ticketHtml(t: KitchenTicket): string {
-    const rows = kitchenRows(t.lines)
+    const rows = kitchenRows(t.lines, ingredients)
     const dine = t.dine === 'eat_in' ? '<span class="dine eat-in">Eat in</span>' : '<span class="dine">Takeaway</span>'
     const body = rows.map((r) =>
       `<div class="k-row k-${r.kind} kd${Math.min(r.depth, 3)}">${esc(r.text)}</div>`).join('')
@@ -119,6 +131,20 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
       </article>`
   }
 
+  /** Right-hand panel: per menu group, how many are waiting to be made and how many were sold today. */
+  function tallyHtml(): string {
+    if (!menu) return ''
+    const groups = kitchenTally(menu, tickets, today.items)
+    if (!groups.length) return '<p class="hint">Nothing sold yet today.</p>'
+    const row = (cls: string, name: string, make: number, sold: number) =>
+      `<div class="tally-row ${cls}"><b>${esc(name)}</b><span class="make ${make ? '' : 'zero'}">${make}</span><span>${sold}</span></div>`
+    return `<div class="tally-head"><b></b><span>To make</span><span>Sold</span></div>` + groups.map((g) => `
+      <div class="tally-group" data-group="${esc(g.name)}">
+        ${row('total', g.name, g.toMake, g.sold)}
+        ${g.items.map((i) => row('', i.name, i.toMake, i.sold)).join('')}
+      </div>`).join('')
+  }
+
   function draw() {
     if (gone()) return
     liveEl.textContent = live ? '● Live' : '● Checking every 20 s'
@@ -129,6 +155,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
     root.querySelector('#n-done')!.textContent = String(ready.length)
     root.querySelector('#col-new')!.innerHTML = newOnes.map(ticketHtml).join('') || '<p class="hint">No orders waiting. 🎉</p>'
     root.querySelector('#col-done')!.innerHTML = ready.map(ticketHtml).join('') || '<p class="hint">Nothing waiting to be collected.</p>'
+    root.querySelector('#tally')!.innerHTML = tallyHtml()
     root.querySelectorAll<HTMLButtonElement>('.k-actions button').forEach((b) =>
       b.addEventListener('click', () => setStatus(b, b.dataset.id!, b.dataset.act as KitchenStatus)))
   }
