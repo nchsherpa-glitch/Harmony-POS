@@ -4,6 +4,7 @@ import { esc, mount } from './ui'
 import { signInScreen } from './screens/signin'
 import { createStoreScreen } from './screens/createStore'
 import { pinScreen } from './screens/pin'
+import { staffScreen } from './screens/staff'
 
 let api: Api
 let membership: Membership | null = null
@@ -42,7 +43,9 @@ export async function afterSignIn() {
 }
 
 export function goToPin() {
-  if (membership) pinScreen(api, membership, { manageStaff: () => mount('<div class="card">Staff screen coming next.</div>') })
+  if (!membership) return
+  const m = membership
+  pinScreen(api, m, { manageStaff: (who) => staffScreen(api, m, who, goToPin) })
 }
 
 async function start() {
