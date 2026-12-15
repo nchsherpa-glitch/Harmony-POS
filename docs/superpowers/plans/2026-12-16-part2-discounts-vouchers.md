@@ -41,7 +41,7 @@ Refunding `q` of a top-level line with original qty `Q`, discount `D`, already r
 
 ### Task 1: Discount and voucher records (database)
 
-**Files:** Create `supabase/migrations/20261216130000_discounts.sql`, `supabase/tests/80_discounts.sql`.
+**Files:** Create `supabase/migrations/20261215213810_discounts.sql`, `supabase/tests/80_discounts.sql`.
 
 **Interfaces (produces):**
 - `public.discounts(id uuid pk, store_id, name text 1–40, kind text percent|amount, value int, applies text order|item, active bool default true, sort int default 0, created_at)`; RLS select for members; frozen from direct writes.
