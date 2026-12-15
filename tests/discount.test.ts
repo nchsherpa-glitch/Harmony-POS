@@ -32,13 +32,11 @@ describe('toDiscountPayload', () => {
     const ds: BasketDiscount[] = [
       { source: 'preset', discount_id: 'd1', name: 'Student', kind: 'percent', value: 10 },
       { source: 'preset', discount_id: 'd2', name: 'Cold', kind: 'amount', value: 1000, line: 0 },
-      { source: 'custom', name: 'Waited long', kind: 'amount', value: 500, line: 2, approval_id: 'a1' },
       { source: 'voucher', code: 'HV-AAAA-BBBB', name: 'Party', kind: 'percent', value: 20 },
     ]
     expect(toDiscountPayload(ds)).toEqual([
       { source: 'preset', discount_id: 'd1' },
       { source: 'preset', discount_id: 'd2', line: 1 },
-      { source: 'custom', kind: 'amount', value: 500, reason: 'Waited long', line: 3, approval_id: 'a1' },
       { source: 'voucher', code: 'HV-AAAA-BBBB' },
     ])
   })

@@ -246,12 +246,14 @@ describe('discounts api', () => {
     await api.createSale('tok', 'takeaway', [])
     expect(calls[0][1].p_discounts).toEqual([])
   })
-  it('checks vouchers and asks for approval with the right arguments', async () => {
+  it('checks vouchers with the right arguments', async () => {
     const { calls, api } = rec({ ok: false, reason: 'expired' })
     expect(await api.checkVoucher('tok', ' hv-aaaa-bbbb ')).toEqual({ ok: false, reason: 'expired' })
-    await api.approveDiscount('tok', 'm1', '282828', { kind: 'percent', value: 15, scope: 'item' })
-    expect(calls).toEqual([['check_voucher', { p_token: 'tok', p_code: 'hv-aaaa-bbbb' }],
-      ['approve_discount', { p_token: 'tok', p_manager: 'm1', p_pin: '282828', p_kind: 'percent', p_value: 15, p_scope: 'item' }]])
+    expect(calls).toEqual([['check_voucher', { p_token: 'tok', p_code: 'hv-aaaa-bbbb' }]])
+  })
+  it('has no way to make up a discount at the till: only ready-made discounts and vouchers', () => {
+    const { api } = rec(null)
+    expect('approveDiscount' in api).toBe(false)
   })
   it('saves discounts and vouchers through the database functions', async () => {
     const { calls, api } = rec('id1')

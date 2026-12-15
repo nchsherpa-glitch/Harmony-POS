@@ -72,7 +72,6 @@ export type VoucherDraft = Omit<VoucherRow, 'id' | 'uses' | 'code_last4'> & { id
 export type VoucherCheck =
   | { ok: true; voucher_id: string; name: string; kind: DiscountKind; value: number }
   | { ok: false; reason: 'unknown' | 'expired' | 'used_up' | 'off' }
-export type ApprovalResult = { ok: true; approval_id: string } | { ok: false; reason: 'invalid' | 'locked' | 'not_manager' }
 export interface SaleDiscount { n: number; line_no: number | null; source: 'preset' | 'custom' | 'voucher'; name: string; amount_ore: number }
 export interface SaleLine {
   line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra'
@@ -406,14 +405,6 @@ export function makeApi(db: SupabaseClient) {
       const { data, error } = await db.rpc('check_voucher', { p_token: token, p_code: code.trim() })
       if (error) throw plain(error)
       return data as VoucherCheck
-    },
-    /** The manager approves exactly this discount: its kind, value and whether it is on the whole order or one item. */
-    async approveDiscount(token: string, managerId: string, code: string,
-                          what: { kind: DiscountKind; value: number; scope: 'order' | 'item' }): Promise<ApprovalResult> {
-      const { data, error } = await db.rpc('approve_discount', { p_token: token, p_manager: managerId, p_pin: code,
-        p_kind: what.kind, p_value: what.value, p_scope: what.scope })
-      if (error) throw plain(error)
-      return data as ApprovalResult
     },
     // ---------- Orders and refunds ----------
     /** All orders and refunds of one business day (YYYY-MM-DD), newest first. */

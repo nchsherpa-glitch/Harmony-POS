@@ -1,7 +1,6 @@
 import { SessionExpired, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
 import { describeLine, lineUnitOre, toSalePayload, vatFromGross, type BasketChoice, type BasketLine } from '../basket'
-import { applyDiscounts, discountLabel, MAX_DISCOUNTS, parseDiscountValue, toDiscountPayload, toDiscountReqs, type BasketDiscount, type DiscountKind } from '../discount'
-import { pinResultMessage } from '../logic'
+import { applyDiscounts, discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type BasketDiscount } from '../discount'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
 import { receiptScreen } from './receipt'
@@ -303,7 +302,6 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       </div>
       ${list.length ? '' : `<p class="hint">No ready-made ${lineKey ? 'item' : 'order'} discounts yet (Back office → Discounts).</p>`}
       <div class="row" style="margin-top:12px">
-        <button class="secondary" id="custom" style="margin-top:0">Custom…</button>
         ${lineKey ? '' : '<button class="secondary" id="voucher" style="margin-top:0">Voucher</button>'}
       </div>
       <div class="msg hidden" role="alert"></div>
@@ -312,14 +310,13 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     box.querySelector('#cancel')!.addEventListener('click', closeModal)
     if (discounts.length >= MAX_DISCOUNTS) {
       showMessage(msg, `At most ${MAX_DISCOUNTS} discounts on one order.`)
-      box.querySelectorAll<HTMLButtonElement>('.disc-preset, #custom, #voucher').forEach((b) => { b.disabled = true })
+      box.querySelectorAll<HTMLButtonElement>('.disc-preset, #voucher').forEach((b) => { b.disabled = true })
       return
     }
     box.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => b.addEventListener('click', () => {
       const p = list.find((x) => x.id === b.dataset.preset)!
       addDiscount({ source: 'preset', discount_id: p.id, name: p.name, kind: p.kind, value: p.value, lineKey }, msg)
     }))
-    box.querySelector('#custom')!.addEventListener('click', () => customForm(box, lineKey))
     box.querySelector('#voucher')?.addEventListener('click', () => voucherForm(box))
   }
 
@@ -330,59 +327,6 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       return showMessage(msg, 'There is nothing left to discount on this order.')
     }
     closeModal(); draw()
-  }
-
-  function customForm(box: HTMLElement, lineKey?: string) {
-    const approvers = staff.filter((s) => s.active && (s.role === 'manager' || s.role === 'owner'))
-    let kind: DiscountKind = 'percent'
-    box.innerHTML = `
-      <h2>Custom discount</h2>
-      <p class="hint">A manager or the owner must approve it with their code.</p>
-      <div class="seg">
-        <button type="button" data-kind="percent" class="on">Percent</button>
-        <button type="button" data-kind="amount">Kroner</button>
-      </div>
-      <label for="dvalue" id="dvlabel">Percent off</label>
-      <input id="dvalue" inputmode="decimal" autocomplete="off" />
-      <label for="dreason">Why?</label>
-      <input id="dreason" maxlength="100" placeholder="e.g. waited too long" />
-      ${approvers.length ? `
-        <label for="dmgr">Manager or owner</label>
-        <select id="dmgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(a.role)})</option>`).join('')}</select>
-        <label for="dcode">Their code</label>
-        <input id="dcode" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />` :
-        '<p class="msg error">There is no manager or owner on the staff list to approve discounts.</p>'}
-      <button class="primary" id="dapprove" ${approvers.length ? '' : 'disabled'}>Approve and add</button>
-      <div class="msg hidden" role="alert"></div>
-      <button class="link" id="cancel" style="width:100%">Cancel</button>`
-    const msg = box.querySelector('.msg.hidden')
-    box.querySelector('#cancel')!.addEventListener('click', closeModal)
-    box.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => b.addEventListener('click', () => {
-      kind = b.dataset.kind as DiscountKind
-      box.querySelectorAll('[data-kind]').forEach((x) => x.classList.toggle('on', x === b))
-      box.querySelector('#dvlabel')!.textContent = kind === 'percent' ? 'Percent off' : 'Kroner off'
-    }))
-    const go = box.querySelector<HTMLButtonElement>('#dapprove')!
-    go.addEventListener('click', async () => {
-      const value = parseDiscountValue(kind, box.querySelector<HTMLInputElement>('#dvalue')!.value)
-      const reason = box.querySelector<HTMLInputElement>('#dreason')!.value.trim()
-      const code = box.querySelector<HTMLInputElement>('#dcode')!.value
-      if (value === null) return showMessage(msg, kind === 'percent' ? 'A percent discount is 1 to 100.' : 'Type an amount between 0,01 and 10.000 kr.')
-      if (reason.length < 3) return showMessage(msg, 'Write why you give this discount.')
-      if (!/^\d{6}$/.test(code)) return showMessage(msg, 'Ask the manager to type their code.')
-      go.disabled = true
-      try {
-        const r = await api.approveDiscount(token, box.querySelector<HTMLSelectElement>('#dmgr')!.value, code,
-          { kind, value, scope: lineKey ? 'item' : 'order' })
-        go.disabled = false
-        if (!r.ok) {
-          box.querySelector<HTMLInputElement>('#dcode')!.value = ''
-          return showMessage(msg, r.reason === 'not_manager' ? 'Only an active manager or owner can approve discounts.'
-            : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
-        }
-        addDiscount({ source: 'custom', name: reason, kind, value, approval_id: r.approval_id, lineKey }, msg)
-      } catch (e) { go.disabled = false; handleError(e, msg) }
-    })
   }
 
   const VOUCHER_SAYS = {

@@ -8,7 +8,6 @@ export interface DiscountReq { kind: DiscountKind; value: number; line?: number 
 
 export type BasketDiscount =
   | { source: 'preset'; discount_id: string; name: string; kind: DiscountKind; value: number; line?: number }
-  | { source: 'custom'; name: string; kind: DiscountKind; value: number; line?: number; approval_id: string }
   | { source: 'voucher'; code: string; name: string; kind: DiscountKind; value: number }
 
 export const MAX_DISCOUNTS = 5
@@ -53,7 +52,6 @@ export function toDiscountPayload(ds: BasketDiscount[]): unknown[] {
   return ds.map((d) => {
     const line = d.source !== 'voucher' && d.line !== undefined ? { line: d.line + 1 } : {}
     if (d.source === 'preset') return { source: 'preset', discount_id: d.discount_id, ...line }
-    if (d.source === 'custom') return { source: 'custom', kind: d.kind, value: d.value, reason: d.name, ...line, approval_id: d.approval_id }
     return { source: 'voucher', code: d.code }
   })
 }
