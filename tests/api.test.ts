@@ -249,9 +249,9 @@ describe('discounts api', () => {
   it('checks vouchers and asks for approval with the right arguments', async () => {
     const { calls, api } = rec({ ok: false, reason: 'expired' })
     expect(await api.checkVoucher('tok', ' hv-aaaa-bbbb ')).toEqual({ ok: false, reason: 'expired' })
-    await api.approveDiscount('tok', 'm1', '282828')
+    await api.approveDiscount('tok', 'm1', '282828', { kind: 'percent', value: 15, scope: 'item' })
     expect(calls).toEqual([['check_voucher', { p_token: 'tok', p_code: 'hv-aaaa-bbbb' }],
-      ['approve_discount', { p_token: 'tok', p_manager: 'm1', p_pin: '282828' }]])
+      ['approve_discount', { p_token: 'tok', p_manager: 'm1', p_pin: '282828', p_kind: 'percent', p_value: 15, p_scope: 'item' }]])
   })
   it('saves discounts and vouchers through the database functions', async () => {
     const { calls, api } = rec('id1')

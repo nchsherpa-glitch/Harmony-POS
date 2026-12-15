@@ -407,8 +407,11 @@ export function makeApi(db: SupabaseClient) {
       if (error) throw plain(error)
       return data as VoucherCheck
     },
-    async approveDiscount(token: string, managerId: string, code: string): Promise<ApprovalResult> {
-      const { data, error } = await db.rpc('approve_discount', { p_token: token, p_manager: managerId, p_pin: code })
+    /** The manager approves exactly this discount: its kind, value and whether it is on the whole order or one item. */
+    async approveDiscount(token: string, managerId: string, code: string,
+                          what: { kind: DiscountKind; value: number; scope: 'order' | 'item' }): Promise<ApprovalResult> {
+      const { data, error } = await db.rpc('approve_discount', { p_token: token, p_manager: managerId, p_pin: code,
+        p_kind: what.kind, p_value: what.value, p_scope: what.scope })
       if (error) throw plain(error)
       return data as ApprovalResult
     },

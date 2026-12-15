@@ -292,7 +292,9 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   /** Whole order, or one basket line when lineKey is given. */
   function discountModal(lineKey?: string) {
     const line = basket.find((l) => l.key === lineKey)
-    const list = presets.filter((p) => p.active && p.applies === (lineKey ? 'item' : 'order'))
+    // A ready-made discount goes on once per order (or once per item).
+    const used = (p: Discount) => discounts.some((d) => d.source === 'preset' && d.discount_id === p.id && d.lineKey === lineKey)
+    const list = presets.filter((p) => p.active && p.applies === (lineKey ? 'item' : 'order') && !used(p))
     const box = openModal(`
       <h2>${line ? `Discount on ${esc(describeLine(line, menu).title)}` : 'Discount on the order'}</h2>
       <div class="opt-grid">
@@ -370,7 +372,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       if (!/^\d{6}$/.test(code)) return showMessage(msg, 'Ask the manager to type their code.')
       go.disabled = true
       try {
-        const r = await api.approveDiscount(token, box.querySelector<HTMLSelectElement>('#dmgr')!.value, code)
+        const r = await api.approveDiscount(token, box.querySelector<HTMLSelectElement>('#dmgr')!.value, code,
+          { kind, value, scope: lineKey ? 'item' : 'order' })
         go.disabled = false
         if (!r.ok) {
           box.querySelector<HTMLInputElement>('#dcode')!.value = ''

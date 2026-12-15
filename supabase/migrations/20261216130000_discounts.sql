@@ -220,26 +220,33 @@ create table private.discount_approvals (
   manager_id uuid not null references public.staff(id),
   staff_id uuid not null references public.staff(id),
   user_id uuid not null,
+  kind text not null,                 -- what the manager approved: exactly this kind and value,
+  value int not null,
+  scope text not null check (scope in ('order','item')),  -- on the whole order or on one item
   expires_at timestamptz not null,
   used_sale uuid references public.sales(id)
 );
 revoke all on private.discount_approvals from public, anon, authenticated;
 
-create function public.approve_discount(p_token text, p_manager uuid, p_pin text) returns jsonb
+create function public.approve_discount(p_token text, p_manager uuid, p_pin text, p_kind text, p_value int, p_scope text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare v_staff record; v_mgr record; v_id uuid;
 begin
   select * into v_staff from private.session_staff(p_token);
+  perform private.check_discount_value(p_kind, p_value);
+  if p_scope is null or p_scope not in ('order','item') then raise exception 'choose whole order or one item'; end if;
   if not exists (select 1 from public.staff st where st.id = p_manager and st.store_id = v_staff.store_id and st.active
                  and st.role in ('manager', 'owner')) then
     return jsonb_build_object('ok', false, 'reason', 'not_manager');
   end if;
   select * into v_mgr from public.verify_pin(p_manager, p_pin);
   if not v_mgr.ok then return jsonb_build_object('ok', false, 'reason', v_mgr.reason); end if;
-  insert into private.discount_approvals (store_id, manager_id, staff_id, user_id, expires_at)
-  values (v_staff.store_id, p_manager, v_staff.staff_id, auth.uid(), now() + interval '10 minutes') returning id into v_id;
+  insert into private.discount_approvals (store_id, manager_id, staff_id, user_id, kind, value, scope, expires_at)
+  values (v_staff.store_id, p_manager, v_staff.staff_id, auth.uid(), p_kind, p_value, p_scope, now() + interval '10 minutes')
+  returning id into v_id;
   insert into public.audit_log (store_id, staff_id, action, entity, entity_id, details)
-  values (v_staff.store_id, v_staff.staff_id, 'discount_approved', 'staff', p_manager::text, jsonb_build_object('approval_id', v_id));
+  values (v_staff.store_id, v_staff.staff_id, 'discount_approved', 'staff', p_manager::text,
+          jsonb_build_object('approval_id', v_id, 'kind', p_kind, 'value', p_value, 'scope', p_scope));
   return jsonb_build_object('ok', true, 'approval_id', v_id);
 end $$;
 
@@ -248,10 +255,10 @@ revoke all on function private.check_discount_value(text, int), private.check_di
   private.voucher_uses(uuid), private.voucher_problem(public.vouchers), private.find_voucher(uuid, text) from public, anon, authenticated;
 revoke all on function public.save_discount(uuid, uuid, text, text, int, text, boolean),
   public.save_voucher(uuid, uuid, text, text, int, int, date, boolean), public.voucher_code(uuid, uuid), public.list_vouchers(uuid),
-  public.check_voucher(text, text), public.approve_discount(text, uuid, text) from public, anon;
+  public.check_voucher(text, text), public.approve_discount(text, uuid, text, text, int, text) from public, anon;
 grant execute on function public.save_discount(uuid, uuid, text, text, int, text, boolean),
   public.save_voucher(uuid, uuid, text, text, int, int, date, boolean), public.voucher_code(uuid, uuid), public.list_vouchers(uuid),
-  public.check_voucher(text, text), public.approve_discount(text, uuid, text) to authenticated;
+  public.check_voucher(text, text), public.approve_discount(text, uuid, text, text, int, text) to authenticated;
 
 -- ===== 8. Orders with discounts =====
 alter table public.sale_lines add column discount_ore int not null default 0 check (discount_ore >= 0);
@@ -332,7 +339,7 @@ declare
   v_day date; v_no int; v_sale uuid; v_cnt int;
   v_top int[] := '{}'; v_d jsonb; v_disc jsonb := '[]'::jsonb; v_pre record; v_vch public.vouchers; v_prob text;
   v_seen_v uuid[] := '{}'; v_appr uuid[] := '{}'; v_aid uuid; v_mgr uuid; v_at int; v_reason text; v_ndisc int;
-  v_disc_total int := 0;
+  v_disc_total int := 0; v_seen_p text[] := '{}';
 begin
   select * into v_staff from private.session_staff(p_token);
   v_store := v_staff.store_id;
@@ -399,6 +406,8 @@ begin
       if not v_pre.active then raise exception 'that discount is switched off'; end if;
       if v_pre.applies = 'item' and v_at is null then raise exception 'choose the item for this discount'; end if;
       if v_pre.applies = 'order' and v_at is not null then raise exception 'that discount is for the whole order'; end if;
+      if (v_pre.id::text || '@' || coalesce(v_at, 0)) = any(v_seen_p) then raise exception 'that discount is already on this order'; end if;
+      v_seen_p := v_seen_p || (v_pre.id::text || '@' || coalesce(v_at, 0));
       v_disc := v_disc || jsonb_build_object('source', 'preset', 'ref_id', v_pre.id, 'name', v_pre.name, 'kind', v_pre.kind,
         'value', v_pre.value, 'line', v_at);
     when 'custom' then
@@ -408,6 +417,7 @@ begin
       v_aid := (v_d->>'approval_id')::uuid;
       select a.manager_id into v_mgr from private.discount_approvals a
       where a.id = v_aid and a.store_id = v_store and a.staff_id = v_staff.staff_id and a.user_id = auth.uid()
+        and a.kind = v_d->>'kind' and a.value = (v_d->>'value')::int and a.scope = case when v_at is null then 'order' else 'item' end
         and (a.used_sale is null or exists (select 1 from public.sales u where u.id = a.used_sale and u.status = 'cancelled'))
         and a.expires_at > now() and not (a.id = any(v_appr))
       for update;

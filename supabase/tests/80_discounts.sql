@@ -98,11 +98,11 @@ begin
   j := public.check_voucher(t.v('d_cash_tok'), 'HV-2222-2222');
   if j->>'reason' <> 'unknown' or j ? 'voucher_id' then raise exception 'unknown voucher: %', j; end if;
 
-  j := public.approve_discount(t.v('d_cash_tok'), t.v('d_cash')::uuid, '181818');
+  j := public.approve_discount(t.v('d_cash_tok'), t.v('d_cash')::uuid, '181818', 'amount', 1000, 'item');
   if j->>'reason' <> 'not_manager' then raise exception 'cashier approved: %', j; end if;
-  j := public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '000000');
+  j := public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '000000', 'amount', 1000, 'item');
   if j->>'reason' <> 'invalid' or j ? 'approval_id' then raise exception 'wrong code approved: %', j; end if;
-  j := public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '282828');
+  j := public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '282828', 'amount', 1000, 'item');
   if not (j->>'ok')::boolean or j->>'approval_id' is null then raise exception 'manager approval failed: %', j; end if;
   insert into t.vars values ('d_appr1', j->>'approval_id');
 end $$;
@@ -114,16 +114,16 @@ end $$;
 -- Anonymous visitors can call none of it.
 set role anon;
 select t.expect_error(format('select public.check_voucher(%L, %L)', 'x', 'HV-2222-2222'), 'permission denied');
-select t.expect_error(format('select public.approve_discount(%L, null, %L)', 'x', '1'), 'permission denied');
+select t.expect_error(format('select public.approve_discount(%L, null, %L, %L, 1, %L)', 'x', '1', 'amount', 'order'), 'permission denied');
 reset role;
 
 -- ===== Task 2: orders with discounts =====
 create function t.lines_disc(p_sale uuid) returns int[] language sql stable as $$
   select array_agg(discount_ore order by line_no) from public.sale_lines where sale_id = p_sale and parent_line_no is null $$;
 grant execute on function t.lines_disc(uuid) to authenticated;
-create function t.approve() returns text language sql as $$
-  select public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '282828')->>'approval_id' $$;
-grant execute on function t.approve() to authenticated;
+create function t.approve(p_kind text, p_value int, p_scope text) returns text language sql as $$
+  select public.approve_discount(t.v('d_cash_tok'), t.v('d_mgr')::uuid, '282828', p_kind, p_value, p_scope)->>'approval_id' $$;
+grant execute on function t.approve(text, int, text) to authenticated;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
 do $$
 declare tok text := t.v('d_cash_tok'); r jsonb; sid uuid; d jsonb; a text;
@@ -153,7 +153,7 @@ begin
     jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',100,'reason','No approval'))),
     'a manager must approve a custom discount');
   -- Someone else's approval (another person's session) does not count.
-  a := t.approve();
+  a := t.approve('amount', 100, 'order');
   perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', t.v('d_mgr_tok'), 'eat_in', jsonb_build_array(fries),
     jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',100,'reason','Not mine','approval_id',a))),
     'a manager must approve a custom discount');
@@ -163,18 +163,18 @@ begin
 
   -- An item discount bigger than the item stops at the item; then there is nothing left for an order discount.
   r := public.create_sale(tok, 'takeaway', jsonb_build_array(fries), jsonb_build_array(
-    jsonb_build_object('source','custom','kind','amount','value',5000,'reason','Free fries','line',1,'approval_id',a)));
+    jsonb_build_object('source','custom','kind','amount','value',5000,'reason','Free fries','line',1,'approval_id',t.approve('amount', 5000, 'item'))));
   if (r->>'total_ore')::int <> 0 or (r->>'vat_ore')::int <> 0 or t.lines_disc((r->>'sale_id')::uuid) <> array[3000] then raise exception 'cap wrong: %', r; end if;
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
   perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(fries),
     jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',1),
-                      jsonb_build_object('source','custom','kind','percent','value',100,'reason','Free fries','line',1,'approval_id',t.approve()),
+                      jsonb_build_object('source','custom','kind','percent','value',100,'reason','Free fries','line',1,'approval_id',t.approve('percent', 100, 'item')),
                       jsonb_build_object('source','preset','discount_id',t.v('d_student')))),
     'nothing left to discount');
 
   -- Leftover øre go to the first lines: 3 cokes, 10 kr off the order.
   r := public.create_sale(tok, 'eat_in', jsonb_build_array(coke, coke, coke), jsonb_build_array(
-    jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Regular guest','approval_id',t.approve())));
+    jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Regular guest','approval_id',t.approve('amount', 1000, 'order'))));
   if t.lines_disc((r->>'sale_id')::uuid) <> array[334, 333, 333] or (r->>'total_ore')::int <> 6500 then raise exception 'leftover øre wrong: %', r; end if;
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
 
@@ -188,7 +188,7 @@ begin
   perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
     jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',2))), 'choose the item for this discount');
   perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
-    jsonb_build_array(jsonb_build_object('source','custom','kind','percent','value',0,'reason','Zero','approval_id',t.approve()))), 'a percent discount is 1 to 100');
+    jsonb_build_array(jsonb_build_object('source','custom','kind','percent','value',0,'reason','Zero','approval_id',t.approve('percent', 10, 'order')))), 'a percent discount is 1 to 100');
 
   -- Vouchers: once per order; a one-use voucher is held by a waiting order and freed when it is cancelled.
   perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
@@ -297,7 +297,7 @@ do $$
 declare tok text := t.v('d_cash_tok'); r jsonb; sid uuid; got int[] := '{}';
 begin
   r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('d_coke'), 'qty', 3)),
-    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Regular guest','approval_id',t.approve())));
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Regular guest','approval_id',t.approve('amount', 1000, 'order'))));
   sid := (r->>'sale_id')::uuid;
   perform public.pay_cash(tok, sid, 6500);
   for i in 1..3 loop
@@ -310,7 +310,7 @@ reset role;
 -- Cancelling the payment and trying again keeps the manager's approval (its order was cancelled, so nothing was given).
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
 do $$
-declare tok text := t.v('d_cash_tok'); a text := t.approve(); r jsonb; d jsonb;
+declare tok text := t.v('d_cash_tok'); a text := t.approve('amount', 500, 'order'); r jsonb; d jsonb;
 begin
   d := jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',500,'reason','Long wait','approval_id',a));
   r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('d_coke'))), d);
@@ -322,3 +322,48 @@ begin
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
 end $$;
 reset role;
+
+-- ===== Review fixes =====
+-- I1: the same ready-made discount can't be stacked on the same target.
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
+do $$
+declare tok text := t.v('d_cash_tok'); r jsonb;
+  coke jsonb := jsonb_build_object('item_id', t.v('d_coke'), 'qty', 1);
+begin
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_student')), jsonb_build_object('source','preset','discount_id',t.v('d_student')))),
+    'that discount is already on this order');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',1), jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',1))),
+    'that discount is already on this order');
+  -- The same item discount on two different items is fine.
+  r := public.create_sale(tok, 'eat_in', jsonb_build_array(coke, coke), jsonb_build_array(
+    jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',1), jsonb_build_object('source','preset','discount_id',t.v('d_cold'),'line',2)));
+  if (r->>'total_ore')::int <> 3000 then raise exception 'two items, one discount each: %', r; end if;
+  perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
+end $$;
+-- I2: an approval is for the discount the manager saw: same kind, value and whole-order-or-item.
+do $$
+declare tok text := t.v('d_cash_tok'); a text; j jsonb;
+  coke jsonb := jsonb_build_object('item_id', t.v('d_coke'), 'qty', 1);
+begin
+  perform t.expect_error(format('select public.approve_discount(%L, %L, %L, %L, 0, %L)', tok, t.v('d_mgr'), '282828', 'percent', 'order'), 'a percent discount is 1 to 100');
+  perform t.expect_error(format('select public.approve_discount(%L, %L, %L, %L, 10, %L)', tok, t.v('d_mgr'), '282828', 'percent', 'shop'), 'whole order or one item');
+  j := public.approve_discount(tok, t.v('d_mgr')::uuid, '282828', 'amount', 1000, 'order');
+  a := j->>'approval_id';
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','percent','value',100,'reason','Changed it','approval_id',a))), 'a manager must approve a custom discount');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',2000,'reason','Changed it','approval_id',a))), 'a manager must approve a custom discount');
+  perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',1000,'reason','Moved it','line',1,'approval_id',a))), 'a manager must approve a custom discount');
+  j := public.create_sale(tok, 'eat_in', jsonb_build_array(coke),
+    jsonb_build_array(jsonb_build_object('source','custom','kind','amount','value',1000,'reason','As approved','approval_id',a)));
+  if (j->>'total_ore')::int <> 1500 then raise exception 'approved discount wrong %', j; end if;
+  perform public.cancel_sale(tok, (j->>'sale_id')::uuid);
+end $$;
+reset role;
+do $$ begin
+  if not exists (select 1 from public.audit_log where action = 'discount_approved' and details->>'kind' = 'amount' and details->>'value' = '1000' and details->>'scope' = 'order')
+    then raise exception 'approval details not logged'; end if;
+end $$;
