@@ -100,3 +100,14 @@ end $$;
 select t.expect_error($$select public.save_ingredient('97000000-0000-0000-0000-000000000001', null, 'X', 'g', 1, 1, true)$$, 'not allowed');
 select t.expect_error($$select private.item_cost(null)$$, 'permission denied');
 reset role;
+
+-- Like the older tables: signed-out visitors get nothing, signed-in users may only read (rows still filtered).
+do $$
+declare t text;
+begin
+  foreach t in array array['ingredients','item_ingredients','modifier_ingredients'] loop
+    if has_table_privilege('anon', 'public.' || t, 'select, insert, update, delete') then raise exception 'anon has rights on %', t; end if;
+    if has_table_privilege('authenticated', 'public.' || t, 'insert, update, delete, truncate') then raise exception 'authenticated can write %', t; end if;
+    if not has_table_privilege('authenticated', 'public.' || t, 'select') then raise exception 'authenticated cannot read %', t; end if;
+  end loop;
+end $$;
