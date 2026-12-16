@@ -27,8 +27,8 @@ export async function rolesSection(el: HTMLElement, api: Api, m: Membership, onC
       ? `<th data-role="${esc(d.id)}"><span class="r-owner">${esc(d.name)}</span></th>`
       : `<th data-role="${esc(d.id)}"><input class="r-name" maxlength="30" value="${esc(d.name)}" aria-label="Role name" />
            <button type="button" class="link r-del" title="Delete this role">Delete</button></th>`
-    const cell = (d: Draft, key: string) => `<td><input type="checkbox" class="r-perm" data-role="${esc(d.id)}" data-perm="${key}"
-        ${d.kind === 'owner' || d.perms.has(key) ? 'checked' : ''} ${d.kind === 'owner' ? 'disabled' : ''} /></td>`
+    const cell = (d: Draft, key: string) => `<td><label class="r-tick"><input type="checkbox" class="r-perm" data-role="${esc(d.id)}" data-perm="${key}"
+        ${d.kind === 'owner' || d.perms.has(key) ? 'checked' : ''} ${d.kind === 'owner' ? 'disabled' : ''} /></label></td>`
     const group = (g: 'till' | 'backoffice', title: string) =>
       `<tr class="r-group"><td colspan="${drafts.length + 1}">${title}</td></tr>` +
       PERMS.filter((p) => p.group === g).map((p) =>

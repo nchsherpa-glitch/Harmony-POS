@@ -161,6 +161,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
   }
 
   function ticketHtml(t: KitchenTicket): string {
+    const late = t.status === 'new' && isLate(t.paid_at, Date.now(), today.target_min)
     const rows = kitchenRows(t.lines, ingredients)
     const dine = t.dine === 'eat_in' ? '<span class="dine eat-in">Eat in</span>' : '<span class="dine">Takeaway</span>'
     const body = rows.map((r) =>
@@ -170,8 +171,8 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
       : `<button class="k-collected" data-act="collected" data-id="${esc(t.sale_id)}">Collected</button>
          <button class="link k-undo" data-act="new" data-id="${esc(t.sale_id)}">↩ Back to new</button>`
     return `
-      <article class="ticket ${t.status} ${fresh.has(t.sale_id) ? 'fresh' : ''} ${t.status === 'new' && isLate(t.paid_at, Date.now(), today.target_min) ? 'late' : ''}" data-order="${t.order_no}">
-        <header><span class="k-no">#${t.order_no}</span>${dine}<span class="k-wait">${esc(waitLabel(t.paid_at, Date.now()))}</span></header>
+      <article class="ticket ${t.status} ${fresh.has(t.sale_id) ? 'fresh' : ''} ${late ? 'late' : ''}" data-order="${t.order_no}">
+        <header><span class="k-no">#${t.order_no}</span>${dine}${late ? '<span class="k-late">LATE</span>' : ''}<span class="k-wait">${esc(waitLabel(t.paid_at, Date.now()))}</span></header>
         ${t.status === 'new' ? `<div class="k-lines">${body}</div>` : ''}
         <div class="k-actions">${actions}</div>
       </article>`
