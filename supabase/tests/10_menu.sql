@@ -31,6 +31,12 @@ create or replace function t.unlock_all() returns void language sql security def
   on conflict (store_id, user_id) do update set staff_id = excluded.staff_id, role = excluded.role, expires_at = excluded.expires_at $$;
 grant execute on function t.unlock_all() to authenticated;
 
+-- The shop's seeded role for an old level word ('cashier' / 'manager' / 'owner'), for tests that add staff.
+create or replace function t.role(p_store uuid, p_level text) returns uuid language sql stable security definer as $$
+  select r.id from public.roles r where r.store_id = p_store
+    and case lower(p_level) when 'owner' then r.kind = 'owner' else r.kind = 'custom' and lower(r.name) = lower(p_level) end $$;
+grant execute on function t.role(uuid, text) to authenticated;
+
 -- Fixtures (as superuser): one store, accounts with each role, an outsider, and a second store.
 insert into auth.users values
   ('00000000-0000-0000-0000-00000000000a','owner@x'), ('00000000-0000-0000-0000-00000000000b','mgr@x'),

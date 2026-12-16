@@ -16,8 +16,8 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000a8';
 do $$
 declare s uuid := '80000000-0000-0000-0000-000000000008'; c uuid; g uuid; r jsonb;
 begin
-  insert into t.vars values ('d_cash', public.upsert_staff(s, null, 'Cash8', 'cashier', '181818', true));
-  insert into t.vars values ('d_mgr', public.upsert_staff(s, null, 'Mgr8', 'manager', '282828', true));
+  insert into t.vars values ('d_cash', public.upsert_staff(s, null, 'Cash8', t.role(s, 'cashier'), '181818', true));
+  insert into t.vars values ('d_mgr', public.upsert_staff(s, null, 'Mgr8', t.role(s, 'manager'), '282828', true));
   -- First-time setup is over now that a manager exists: discounts need the back office open.
   perform t.expect_error(format('select public.save_discount(%L, null, %L, %L, 10, %L, true)', s, 'Student', 'percent', 'order'), 'not allowed');
   perform t.unlock(s, 'manager');

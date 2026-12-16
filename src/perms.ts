@@ -1,0 +1,35 @@
+// What a role may do. Same keys and order as private.perm_keys() in the database.
+export type PermKey = 'orders_today' | 'orders_past' | 'refund_self' | 'approve' | 'kitchen' | 'bo_menu' | 'bo_ingredients'
+  | 'bo_discounts' | 'bo_giftcards' | 'bo_card' | 'bo_reports' | 'bo_history' | 'bo_staff'
+
+export const PERMS: { key: PermKey; label: string; group: 'till' | 'backoffice' }[] = [
+  { key: 'orders_today', label: "See today's orders (and reprint receipts)", group: 'till' },
+  { key: 'orders_past', label: "See earlier days' orders on the till", group: 'till' },
+  { key: 'refund_self', label: "Give refunds without a manager's PIN", group: 'till' },
+  { key: 'approve', label: 'Approve refunds and the close of day with their PIN', group: 'till' },
+  { key: 'kitchen', label: 'Use the kitchen screen', group: 'till' },
+  { key: 'bo_menu', label: 'Menu (items, extras, colours, sold out)', group: 'backoffice' },
+  { key: 'bo_ingredients', label: 'Ingredients', group: 'backoffice' },
+  { key: 'bo_discounts', label: 'Discounts and vouchers', group: 'backoffice' },
+  { key: 'bo_giftcards', label: 'Gift cards', group: 'backoffice' },
+  { key: 'bo_card', label: 'Card reader', group: 'backoffice' },
+  { key: 'bo_reports', label: 'Reports and food cost', group: 'backoffice' },
+  { key: 'bo_history', label: 'Order history', group: 'backoffice' },
+  { key: 'bo_staff', label: 'Staff (add and edit people, give them a role)', group: 'backoffice' },
+]
+
+type Perms = readonly string[] | null | undefined
+
+export function can(perms: Perms, key: PermKey): boolean {
+  return !!perms?.includes(key)
+}
+
+/** Any back office tab ticked. */
+export function hasBackOffice(perms: Perms): boolean {
+  return !!perms?.some((p) => p.startsWith('bo_'))
+}
+
+/** After the PIN: the welcome screen (kitchen / back office) instead of going straight to selling. */
+export function showsWelcome(perms: Perms): boolean {
+  return can(perms, 'kitchen') || hasBackOffice(perms)
+}

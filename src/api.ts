@@ -5,15 +5,19 @@ import { readConfig } from './config'
 import type { MemberRole } from './logic'
 
 // Never add pin_hash here.
-export const STAFF_COLUMNS = 'id, store_id, display_name, role, active'
+export const STAFF_COLUMNS = 'id, store_id, display_name, role, role_id, active'
 
 export interface Staff {
   id: string
   store_id: string
   display_name: string
+  /** Derived from the role: owner, manager (anything beyond the till) or cashier. */
   role: 'cashier' | 'manager' | 'owner'
+  role_id: string
   active: boolean
 }
+/** A role the owner names and ticks permissions for (Owner: always everything). */
+export interface Role { id: string; name: string; kind: 'owner' | 'custom'; perms: string[]; sort: number }
 export interface Membership { store_id: string; role: MemberRole; store_name: string }
 export interface PinResult {
   ok: boolean
@@ -70,7 +74,9 @@ const MENU_TABLES: [keyof Menu, string, string][] = [
 ]
 
 // ---------- Selling ----------
-export interface StaffSession { ok: boolean; token: string | null; member_id: string | null; member_name: string | null; member_role: string | null; reason: string }
+export interface StaffSession { ok: boolean; token: string | null; member_id: string | null; member_name: string | null; member_role: string | null; reason: string
+  /** What this person's role may do (see src/perms.ts); null when the sign-in failed. */
+  member_perms?: string[] | null }
 export interface StoreSettings {
   tax_rate: number; currency: string | null; receipt_header: string | null; receipt_footer: string | null
   address: string | null; cvr: string | null; phone: string | null; business_day_close: string; timezone: string | null
@@ -262,6 +268,20 @@ export function makeApi(db: SupabaseClient) {
       if (error) throw plain(error)
       return (data ?? []) as Staff[]
     },
+    async listRoles(storeId: string): Promise<Role[]> {
+      const { data, error } = await db.from('roles').select('id, name, kind, perms, sort').eq('store_id', storeId).order('sort')
+      if (error) throw plain(error)
+      return (data ?? []) as Role[]
+    },
+    async saveRole(storeId: string, r: { id: string | null; name: string; perms: string[] }): Promise<string> {
+      const { data, error } = await db.rpc('save_role', { p_store: storeId, p_id: r.id, p_name: r.name.trim(), p_perms: r.perms })
+      if (error) throw plain(error)
+      return data as string
+    },
+    async deleteRole(storeId: string, id: string): Promise<void> {
+      const { error } = await db.rpc('delete_role', { p_store: storeId, p_id: id })
+      if (error) throw plain(error)
+    },
     async verifyPin(staffId: string, pin: string): Promise<PinResult> {
       const { data, error } = await db.rpc('verify_pin', { p_staff: staffId, p_pin: pin })
       if (error) throw plain(error)
@@ -372,13 +392,13 @@ export function makeApi(db: SupabaseClient) {
       const { data, error } = await db.rpc('start_staff_session', { p_staff: staffId, p_pin: pin })
       if (error) throw plain(error)
       const row = (Array.isArray(data) ? data[0] : data) as StaffSession | undefined
-      return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid' }
+      return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid', member_perms: null }
     },
     async startSessionByCode(storeId: string, code: string): Promise<StaffSession> {
       const { data, error } = await db.rpc('start_staff_session_by_code', { p_store: storeId, p_code: code })
       if (error) throw plain(error)
       const row = (Array.isArray(data) ? data[0] : data) as StaffSession | undefined
-      return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid' }
+      return row ?? { ok: false, token: null, member_id: null, member_name: null, member_role: null, reason: 'invalid', member_perms: null }
     },
     async staffWithoutCode(storeId: string): Promise<{ id: string; display_name: string }[]> {
       const { data, error } = await db.rpc('staff_without_code', { p_store: storeId })

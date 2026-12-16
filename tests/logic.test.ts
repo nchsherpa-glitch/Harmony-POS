@@ -32,12 +32,12 @@ describe('canManageStaff', () => {
 
 describe('staffPayload', () => {
   it('sends a null PIN when left blank (keeps the old one)', () => {
-    expect(staffPayload('s1', { id: 'x', name: ' Sam ', role: 'cashier', pin: '', active: true })).toEqual({
-      p_store: 's1', p_staff: 'x', p_name: 'Sam', p_role: 'cashier', p_pin: null, p_active: true,
+    expect(staffPayload('s1', { id: 'x', name: ' Sam ', role_id: 'r1', pin: '', active: true })).toEqual({
+      p_store: 's1', p_staff: 'x', p_name: 'Sam', p_role_id: 'r1', p_pin: null, p_active: true,
     })
   })
   it('sends null staff id for a new person', () => {
-    expect(staffPayload('s1', { name: 'Ann', role: 'manager', pin: '4321', active: true }).p_staff).toBeNull()
+    expect(staffPayload('s1', { name: 'Ann', role_id: 'r2', pin: '4321', active: true }).p_staff).toBeNull()
   })
 })
 

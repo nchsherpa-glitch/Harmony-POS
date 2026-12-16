@@ -14,8 +14,8 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000009a';
 do $$
 declare s uuid := '90000000-0000-0000-0000-000000000009'; b uuid; d uuid; g uuid; classic uuid; dbl uuid; coke uuid; meal uuid;
 begin
-  insert into t.vars values ('k9_cash', public.upsert_staff(s, null, 'Cash9', 'cashier', '191919', true));
-  insert into t.vars values ('k9_mgr', public.upsert_staff(s, null, 'Mgr9', 'manager', '292929', true));
+  insert into t.vars values ('k9_cash', public.upsert_staff(s, null, 'Cash9', t.role(s, 'cashier'), '191919', true));
+  insert into t.vars values ('k9_mgr', public.upsert_staff(s, null, 'Mgr9', t.role(s, 'manager'), '292929', true));
   perform t.unlock(s, 'manager');
   b := public.save_category(s, null, 'Burgers', 1, true);
   d := public.save_category(s, null, 'Drinks', 2, true);

@@ -27,12 +27,12 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
 do $$
 declare s uuid := '70000000-0000-0000-0000-000000000007';
 begin
-  insert into t.vars values ('c_ann', public.upsert_staff(s, null, 'Ann7', 'cashier', '111111', true));
-  insert into t.vars values ('c_bo', public.upsert_staff(s, null, 'Bo7', 'manager', '222222', true));
+  insert into t.vars values ('c_ann', public.upsert_staff(s, null, 'Ann7', t.role(s, 'cashier'), '111111', true));
+  insert into t.vars values ('c_bo', public.upsert_staff(s, null, 'Bo7', t.role(s, 'manager'), '222222', true));
   -- Now the shop has a manager, so first-time setup is over: the back office needs a code.
-  perform t.expect_error(format('select public.upsert_staff(%L, null, %L, %L, %L, true)', s, 'Ola7', 'owner', '777777'), 'not allowed');
+  perform t.expect_error(format('select public.upsert_staff(%L, null, %L, %L, %L, true)', s, 'Ola7', t.role(s, 'owner'), '777777'), 'not allowed');
   perform t.unlock(s, 'owner');
-  insert into t.vars values ('c_ola', public.upsert_staff(s, null, 'Ola7', 'owner', '777777', true));
+  insert into t.vars values ('c_ola', public.upsert_staff(s, null, 'Ola7', t.role(s, 'owner'), '777777', true));
 end $$;
 reset role;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
@@ -40,8 +40,8 @@ select t.unlock('70000000-0000-0000-0000-000000000007', 'owner');
 do $$
 declare s uuid := '70000000-0000-0000-0000-000000000007';
 begin
-  if public.upsert_staff(s, null, 'Cy7', 'cashier', '222222', true) is not null then raise exception 'taken code must not save'; end if;
-  perform t.expect_error(format('select public.upsert_staff(%L, null, %L, %L, %L, true)', s, 'Cy7', 'cashier', '1234'), 'a code is 6 numbers');
+  if public.upsert_staff(s, null, 'Cy7', t.role(s, 'cashier'), '222222', true) is not null then raise exception 'taken code must not save'; end if;
+  perform t.expect_error(format('select public.upsert_staff(%L, null, %L, %L, %L, true)', s, 'Cy7', t.role(s, 'cashier'), '1234'), 'a code is 6 numbers');
   perform t.expect_error('select code_lookup from public.staff', 'permission denied');
   perform t.expect_error('select pin_hash from public.staff', 'permission denied');
 end $$;
@@ -131,8 +131,8 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
 do $$
 declare s uuid := '70000000-0000-0000-0000-000000000007'; ann uuid := (select v from t.vars where k = 'c_ann');
 begin
-  perform public.upsert_staff(s, ann, 'Ann7', 'cashier', null, false);
-  insert into t.vars values ('c_di', public.upsert_staff(s, null, 'Di7', 'cashier', '111111', true));
+  perform public.upsert_staff(s, ann, 'Ann7', t.role(s, 'cashier'), null, false);
+  insert into t.vars values ('c_di', public.upsert_staff(s, null, 'Di7', t.role(s, 'cashier'), '111111', true));
 end $$;
 reset role;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f7';
@@ -225,7 +225,7 @@ end $$;
 reset role;
 -- First-time setup: a shop with no staff yet lets its owner account add the first person.
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e8';
-select public.upsert_staff('70000000-0000-0000-0000-000000000008', null, 'First8', 'owner', '808080', true) is not null as first_staff_ok;
+select public.upsert_staff('70000000-0000-0000-0000-000000000008', null, 'First8', t.role('70000000-0000-0000-0000-000000000008', 'owner'), '808080', true) is not null as first_staff_ok;
 select t.expect_error($q$select public.save_category('70000000-0000-0000-0000-000000000008', null, 'Food', 0, true)$q$, 'not allowed');
 reset role;
 
@@ -260,7 +260,7 @@ do $$
 declare s uuid := '70000000-0000-0000-0000-000000000007';
 begin
   perform public.open_back_office((select token from public.start_staff_session_by_code(s, '777777')));
-  if public.upsert_staff(s, null, 'Gus7', 'cashier', '222222', true) is not null then raise exception 'taken code must not create staff'; end if;
+  if public.upsert_staff(s, null, 'Gus7', t.role(s, 'cashier'), '222222', true) is not null then raise exception 'taken code must not create staff'; end if;
   if exists (select 1 from public.staff where display_name = 'Gus7') then raise exception 'Gus7 created'; end if;
   if t.fails('00000000-0000-0000-0000-0000000000e7') <> 1 then raise exception 'taken answer not counted: %', t.fails('00000000-0000-0000-0000-0000000000e7'); end if;
 end $$;
@@ -294,11 +294,11 @@ do $$ declare s uuid := '70000000-0000-0000-0000-000000000007'; bo text; begin
   insert into t.vars values ('c_bo_e7', bo);
 end $$;
 reset role;
-update public.staff set role = 'cashier' where display_name = 'Bo7';
+update public.staff set role_id = t.role(store_id, 'cashier') where display_name = 'Bo7';
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
 select t.expect_error($q$select public.save_category('70000000-0000-0000-0000-000000000007', null, 'Dips', 0, true)$q$, 'not allowed');
 reset role;
-update public.staff set role = 'manager' where display_name = 'Bo7';
+update public.staff set role_id = t.role(store_id, 'manager') where display_name = 'Bo7';
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e7';
 do $$ declare s uuid := '70000000-0000-0000-0000-000000000007'; bo text; begin
   perform public.save_category(s, null, 'Dips', 0, true);
@@ -321,11 +321,11 @@ insert into public.settings (store_id, tax_rate, timezone, currency) values ('70
 insert into public.store_members values ('70000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-0000000000e9','owner', now());
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e9';
 do $$ declare s uuid := '70000000-0000-0000-0000-000000000009'; mo text; own text; begin
-  perform public.upsert_staff(s, null, 'Mo9', 'manager', '919191', true);
+  perform public.upsert_staff(s, null, 'Mo9', t.role(s, 'manager'), '919191', true);
   mo := (select token from public.start_staff_session_by_code(s, '919191'));
   perform public.open_back_office(mo);
   perform public.save_settings(s, 'Shop Nine', null, null, null, null, null, 25, '04:00');
-  perform public.upsert_staff(s, null, 'Own9', 'owner', '929292', true);
+  perform public.upsert_staff(s, null, 'Own9', t.role(s, 'owner'), '929292', true);
   perform t.expect_error(format('select public.save_settings(%L, %L, null, null, null, null, null, 25, %L)', s, 'Shop 9', '04:00'), 'only the owner');
   own := (select token from public.start_staff_session_by_code(s, '929292'));
   perform public.open_back_office(own);

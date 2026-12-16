@@ -12,7 +12,7 @@ do $$
 declare s uuid := '97000000-0000-0000-0000-000000000001'; c uuid; g uuid; burger uuid; meal uuid; plain uuid;
   mince uuid; bun uuid; ched uuid; onion uuid; cheese uuid; spare uuid; x text; lines jsonb;
 begin
-  perform public.upsert_staff(s, null, 'Mgr97', 'manager', '272727', true);
+  perform public.upsert_staff(s, null, 'Mgr97', t.role(s, 'manager'), '272727', true);
   perform t.unlock(s, 'manager');
   c := public.save_category(s, null, 'Burgers', 1, true);
   g := public.save_modifier_group(s, null, 'Extras', null, '[{"name":"Cheese","price_ore":0},{"name":"Sauce","price_ore":0}]'::jsonb);

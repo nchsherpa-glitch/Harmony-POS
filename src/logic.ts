@@ -21,7 +21,7 @@ export function canManageStaff(staffRole: string): boolean {
 export interface StaffForm {
   id?: string
   name: string
-  role: string
+  role_id: string
   pin: string
   active: boolean
 }
@@ -31,7 +31,7 @@ export function staffPayload(storeId: string, form: StaffForm) {
     p_store: storeId,
     p_staff: form.id ?? null,
     p_name: form.name.trim(),
-    p_role: form.role,
+    p_role_id: form.role_id,
     p_pin: form.pin.trim() === '' ? null : form.pin.trim(),
     p_active: form.active,
   }

@@ -14,11 +14,11 @@ do $$
 declare s uuid := '9b000000-0000-0000-0000-000000000001'; o uuid := '9b000000-0000-0000-0000-000000000002';
   c uuid; i uuid; oc uuid; oi uuid;
 begin
-  perform public.upsert_staff(o, null, 'MgrO', 'manager', '383838', true);
+  perform public.upsert_staff(o, null, 'MgrO', t.role(o, 'manager'), '383838', true);
   perform t.unlock(o, 'manager');
   oc := public.save_category(o, null, 'Theirs', 1, true);
   oi := public.save_item(o, null, oc, 'Their Burger', 'item', 5000, true, 1, null, null);
-  perform public.upsert_staff(s, null, 'MgrB', 'manager', '393939', true);
+  perform public.upsert_staff(s, null, 'MgrB', t.role(s, 'manager'), '393939', true);
   perform t.unlock(s, 'manager');
   c := public.save_category(s, null, 'Burgers', 1, true);
   i := public.save_item(s, null, c, 'Buff Burger', 'item', 8500, true, 1, null, null);

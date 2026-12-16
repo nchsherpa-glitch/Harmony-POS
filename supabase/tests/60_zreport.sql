@@ -18,9 +18,9 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e6'; s
 do $$
 declare s uuid := '60000000-0000-0000-0000-000000000006'; cb uuid; g uuid; burger uuid; fries uuid; coke uuid; meal uuid;
 begin
-  insert into t.vars values ('z_ann', public.upsert_staff(s, null, 'Ann', 'cashier', '111100', true));
+  insert into t.vars values ('z_ann', public.upsert_staff(s, null, 'Ann', t.role(s, 'cashier'), '111100', true));
   perform t.unlock_all();
-  insert into t.vars values ('z_bo', public.upsert_staff(s, null, 'Bo', 'manager', '222200', true));
+  insert into t.vars values ('z_bo', public.upsert_staff(s, null, 'Bo', t.role(s, 'manager'), '222200', true));
   perform t.unlock_all();
   cb := public.save_category(s, null, 'Food', 1, true);
   g := public.save_modifier_group(s, null, 'Extras', null, '[{"name":"Cheese","price_ore":500}]');

@@ -18,8 +18,8 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000961';
 do $$
 declare s uuid := '96000000-0000-0000-0000-000000000001'; c uuid; g uuid; burger uuid; fries uuid; meal uuid;
 begin
-  insert into t.vars values ('r_cash', public.upsert_staff(s, null, 'Cash96', 'cashier', '161616', true));
-  insert into t.vars values ('r_mgr', public.upsert_staff(s, null, 'Mgr96', 'manager', '262626', true));
+  insert into t.vars values ('r_cash', public.upsert_staff(s, null, 'Cash96', t.role(s, 'cashier'), '161616', true));
+  insert into t.vars values ('r_mgr', public.upsert_staff(s, null, 'Mgr96', t.role(s, 'manager'), '262626', true));
   perform t.unlock(s, 'manager');
   c := public.save_category(s, null, 'Burgers', 1, true);
   g := public.save_modifier_group(s, null, 'Extras', null, '[{"name":"Cheese","price_ore":500}]'::jsonb);

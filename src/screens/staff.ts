@@ -1,4 +1,4 @@
-import type { Api, Membership, StaffSession, Staff } from '../api'
+import type { Api, Membership, Role, StaffSession, Staff } from '../api'
 import { isValidCode, staffPayload } from '../logic'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
 
@@ -9,11 +9,13 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
   const isOwnerAccount = () => m.role === 'owner' &&
     (who === null || who.member_role === 'owner' || !staff.some((s) => s.active && s.role === 'owner'))
   let staff: Staff[] = []
+  let roles: Role[] = []
+  const roleName = (s: Staff) => roles.find((r) => r.id === s.role_id)?.name ?? s.role
 
   async function load() {
     mount('<div class="card"><p class="hint">Loading staff…</p></div>')
     try {
-      staff = await api.listStaff(m.store_id)
+      ;[staff, roles] = await Promise.all([api.listStaff(m.store_id), api.listRoles(m.store_id)])
     } catch (e) {
       mount('<div class="card narrow"><h1>Problem</h1><div class="msg error"></div></div>')
       showMessage(document.querySelector('.msg'), (e as Error).message)
@@ -38,7 +40,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
           <tbody>
             ${staff.map((s) => `<tr>
               <td>${esc(s.display_name)}</td>
-              <td class="cap">${esc(s.role)}</td>
+              <td>${esc(roleName(s))}</td>
               <td><span class="badge ${s.active ? 'on' : 'off'}">${s.active ? 'Active' : 'Inactive'}</span></td>
               <td style="text-align:right"><button class="link" data-edit="${esc(s.id)}">Edit</button></td>
             </tr>`).join('')}
@@ -77,15 +79,18 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
   }
 
   function edit(person: Staff | null) {
-    const roles = ['cashier', 'manager', ...(isOwnerAccount() || person?.role === 'owner' ? ['owner'] : [])]
+    // The Owner role can only be given by the owner (an owner keeps it in the list so the form shows it).
+    const choices = roles.filter((r) => r.kind !== 'owner' || isOwnerAccount() || person?.role_id === r.id)
+    const chosen = person?.role_id ?? roles.find((r) => r.kind === 'custom' && r.name.toLowerCase() === 'cashier')?.id
+      ?? choices.find((r) => r.kind === 'custom')?.id
     const root = mount(`
       <form class="card narrow" id="edit" novalidate>
         <h1>${person ? 'Edit ' + esc(person.display_name) : 'Add staff'}</h1>
         <label for="s-name">Name</label>
         <input id="s-name" maxlength="60" required value="${esc(person?.display_name ?? '')}" />
         <label for="s-role">Role</label>
-        <select id="s-role">${roles.map((r) =>
-          `<option value="${r}" ${person?.role === r ? 'selected' : ''}>${r[0].toUpperCase() + r.slice(1)}</option>`).join('')}</select>
+        <select id="s-role">${choices.map((r) =>
+          `<option value="${esc(r.id)}" ${r.id === chosen ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
         <label for="s-pin">${person ? 'New code (leave empty to keep the current one)' : 'Code (6 numbers)'}</label>
         <input id="s-pin" inputmode="numeric" autocomplete="off" maxlength="6" ${person ? '' : 'required'} />
         <label class="check"><input type="checkbox" id="s-active" ${person?.active === false ? '' : 'checked'} /> Active (can sign in with their code)</label>
@@ -100,7 +105,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
       const f = {
         id: person?.id,
         name: form.querySelector<HTMLInputElement>('#s-name')!.value,
-        role: form.querySelector<HTMLSelectElement>('#s-role')!.value,
+        role_id: form.querySelector<HTMLSelectElement>('#s-role')!.value,
         pin: form.querySelector<HTMLInputElement>('#s-pin')!.value,
         active: form.querySelector<HTMLInputElement>('#s-active')!.checked,
       }

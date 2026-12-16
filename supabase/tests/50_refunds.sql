@@ -7,14 +7,14 @@ grant execute on function t.failed(uuid) to authenticated;
 -- The other shop (from 30_kitchen) gets a manager, to prove our refunds can't be approved by another shop's manager.
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b4'; select t.unlock_all();
 do $$ begin
-  insert into t.vars values ('oskar', public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Oskar', 'manager', '444401', true));
+  insert into t.vars values ('oskar', public.upsert_staff('40000000-0000-0000-0000-000000000004', null, 'Oskar', t.role('40000000-0000-0000-0000-000000000004', 'manager'), '444401', true));
   perform t.unlock_all();
 end $$;
 reset role;
 -- Fixtures: a second manager to test the lockout without locking Max, and a paired reader again (40_card removed it).
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000e1'; select t.unlock_all();
 do $$ begin
-  insert into t.vars values ('mia', public.upsert_staff('30000000-0000-0000-0000-000000000003', null, 'Mia', 'manager', '555500', true));
+  insert into t.vars values ('mia', public.upsert_staff('30000000-0000-0000-0000-000000000003', null, 'Mia', t.role('30000000-0000-0000-0000-000000000003', 'manager'), '555500', true));
   perform t.unlock_all();
 end $$;
 reset role;

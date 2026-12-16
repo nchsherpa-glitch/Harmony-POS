@@ -22,7 +22,7 @@ describe('api', () => {
   it('reads staff with only the safe columns', async () => {
     const log: string[] = []
     await makeApi(fakeClient(log)).listStaff('store-1')
-    expect(STAFF_COLUMNS).toBe('id, store_id, display_name, role, active')
+    expect(STAFF_COLUMNS).toBe('id, store_id, display_name, role, role_id, active')
     expect(log).toContain('select:' + STAFF_COLUMNS)
     expect(log.join()).not.toMatch(/pin_hash|\*/)
   })
@@ -219,7 +219,7 @@ describe('back office refusals', () => {
 describe('codes that are taken', () => {
   const answer = (data: unknown) => makeApi({ rpc: () => Promise.resolve({ data, error: null }) } as any)
   it('says the code is taken when saving staff saved nothing', async () => {
-    await expect(answer(null).saveStaff({ p_store: 's1', p_staff: null, p_name: 'Gus', p_role: 'cashier', p_pin: '222222', p_active: true }))
+    await expect(answer(null).saveStaff({ p_store: 's1', p_staff: null, p_name: 'Gus', p_role_id: 'r1', p_pin: '222222', p_active: true }))
       .rejects.toThrow('That code is already taken.')
   })
   it('says the code is taken, or the till is paused, when choosing your own code', async () => {
@@ -375,5 +375,24 @@ describe('menu colours api', () => {
     await api.saveItem('s1', item)
     await api.saveCategory('s1', { id: 'c1', name: 'Burgers', sort: 1, active: true })
     expect(calls.map((c) => c[0])).toEqual(['save_item', 'save_category'])
+  })
+})
+
+describe('roles api', () => {
+  it('reads roles with named columns and saves through the owner-only functions', async () => {
+    const log: string[] = []
+    const calls: any[] = []
+    const db: any = {
+      from: (t: string) => { log.push('from:' + t); const q: any = { select: (c: string) => { log.push('select:' + c); return q }, eq: () => q,
+        order: () => Promise.resolve({ data: [{ id: 'r', name: 'Cashier', kind: 'custom', perms: ['orders_today'], sort: 2 }], error: null }) }; return q },
+      rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: 'new', error: null }) },
+    }
+    const api = makeApi(db)
+    expect((await api.listRoles('s1'))[0].perms).toEqual(['orders_today'])
+    expect(log).toEqual(['from:roles', 'select:id, name, kind, perms, sort'])
+    await api.saveRole('s1', { id: null, name: ' Shift lead ', perms: ['bo_history'] })
+    await api.deleteRole('s1', 'r9')
+    expect(calls).toEqual([['save_role', { p_store: 's1', p_id: null, p_name: 'Shift lead', p_perms: ['bo_history'] }],
+      ['delete_role', { p_store: 's1', p_id: 'r9' }]])
   })
 })

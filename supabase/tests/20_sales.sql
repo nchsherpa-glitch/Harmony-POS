@@ -21,9 +21,9 @@ do $$
 declare s uuid := '30000000-0000-0000-0000-000000000003'; cb uuid; cs uuid; cm uuid; g uuid; g2 uuid;
         burger uuid; fries uuid; large uuid; coke uuid; shake uuid; meal uuid; cheese uuid;
 begin
-  insert into t.vars values ('cashier', public.upsert_staff(s, null, 'Cass', 'cashier', '123400', true));
+  insert into t.vars values ('cashier', public.upsert_staff(s, null, 'Cass', t.role(s, 'cashier'), '123400', true));
   perform t.unlock_all();
-  insert into t.vars values ('manager', public.upsert_staff(s, null, 'Max', 'manager', '999900', true));
+  insert into t.vars values ('manager', public.upsert_staff(s, null, 'Max', t.role(s, 'manager'), '999900', true));
   perform t.unlock_all();
   cb := public.save_category(s, null, 'Burgers', 1, true);
   cs := public.save_category(s, null, 'Sides', 2, true);

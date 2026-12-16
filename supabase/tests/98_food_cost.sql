@@ -12,8 +12,8 @@ do $$
 declare s uuid := '98000000-0000-0000-0000-000000000001'; c uuid; g uuid; burger uuid; mince uuid; bun uuid; ched uuid; onion uuid;
   tiny uuid; dust uuid; free uuid; meal uuid;
 begin
-  insert into t.vars values ('f_cash', public.upsert_staff(s, null, 'Cash98', 'cashier', '181818', true));
-  insert into t.vars values ('f_mgr', public.upsert_staff(s, null, 'Mgr98', 'manager', '282828', true));
+  insert into t.vars values ('f_cash', public.upsert_staff(s, null, 'Cash98', t.role(s, 'cashier'), '181818', true));
+  insert into t.vars values ('f_mgr', public.upsert_staff(s, null, 'Mgr98', t.role(s, 'manager'), '282828', true));
   perform t.unlock(s, 'manager');
   c := public.save_category(s, null, 'Burgers', 1, true);
   g := public.save_modifier_group(s, null, 'Extras', null, '[{"name":"Cheese","price_ore":0}]'::jsonb);
