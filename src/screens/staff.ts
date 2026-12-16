@@ -1,7 +1,6 @@
 import type { Api, Membership, Role, StaffSession, Staff } from '../api'
 import { isValidCode, staffPayload } from '../logic'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
-import { rolesSection } from './roles'
 
 const mount = (html: string) => mountApp(html, 'office')
 
@@ -49,7 +48,6 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
         </table>` : '<p class="hint">No staff yet.</p>'}
         <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
       </div>
-      ${isOwnerAccount() ? '<div class="space"></div><div id="roles-slot"></div>' : ''}
       ${isOwnerAccount() ? `
       <div class="space"></div>
       <form class="card" id="member">
@@ -64,9 +62,6 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
         <div class="msg hidden" role="alert"></div>
       </form>` : ''}`)
     root.querySelector('#add')!.addEventListener('click', () => edit(null))
-    const slot = root.querySelector<HTMLElement>('#roles-slot')
-    // Owner only: the Roles grid. After a change, the role picker uses the new list.
-    if (slot) void rolesSection(slot, api, m, async () => { roles = await api.listRoles(m.store_id).catch(() => roles) })
     root.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => edit(staff.find((s) => s.id === b.dataset.edit)!)))
     const member = root.querySelector<HTMLFormElement>('#member')
