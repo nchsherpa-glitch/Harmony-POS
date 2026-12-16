@@ -12,7 +12,7 @@ insert into public.store_members values
 do $$
 begin
   if private.perm_keys() <> array['orders_today','orders_past','refund_self','approve','kitchen','bo_menu','bo_ingredients',
-       'bo_discounts','bo_giftcards','bo_card','bo_reports','bo_history','bo_staff'] then raise exception 'perm_keys wrong'; end if;
+       'bo_discounts','bo_giftcards','bo_card','bo_reports','bo_history','bo_staff','online'] then raise exception 'perm_keys wrong'; end if;
 end $$;
 
 -- Every shop starts with Owner, Manager and Cashier, ticked as the app worked before.
@@ -24,7 +24,7 @@ begin
   select * into r from public.roles where store_id = s and name = 'Owner';
   if r.perms <> private.perm_keys() then raise exception 'owner perms'; end if;
   select * into r from public.roles where store_id = s and name = 'Manager';
-  if r.perms <> array_remove(private.perm_keys(), 'refund_self') then raise exception 'manager perms %', r.perms; end if;
+  if r.perms <> array_remove(array_remove(private.perm_keys(), 'refund_self'), 'online') then raise exception 'manager perms %', r.perms; end if;
   select * into r from public.roles where store_id = s and name = 'Cashier';
   if r.perms <> array['orders_today'] then raise exception 'cashier perms %', r.perms; end if;
 end $$;
@@ -44,7 +44,7 @@ set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000c91';
 do $$
 declare s uuid := '9c000000-0000-0000-0000-000000000001'; o uuid := '9c000000-0000-0000-0000-000000000002';
   cashier uuid; manager uuid; owner uuid; lead uuid; spare uuid; pat uuid; mo uuid; x record;
-  allk text[] := array['orders_today','orders_past','refund_self','approve','kitchen','bo_menu','bo_ingredients','bo_discounts','bo_giftcards','bo_card','bo_reports','bo_history','bo_staff'];
+  allk text[] := array['orders_today','orders_past','refund_self','approve','kitchen','bo_menu','bo_ingredients','bo_discounts','bo_giftcards','bo_card','bo_reports','bo_history','bo_staff','online'];
 begin
   cashier := (select id from public.roles where store_id = s and name = 'Cashier');
   manager := (select id from public.roles where store_id = s and name = 'Manager');
@@ -91,7 +91,7 @@ begin
   select * into x from public.start_staff_session('9c000000-0000-0000-0000-0000000000a1', '000000');
   if x.ok or x.member_perms is not null then raise exception 'failed sign-in must not hand back ticks'; end if;
   select * into x from public.start_staff_session_by_code(s, '929200');
-  if not x.ok or x.member_perms <> array_remove(allk, 'refund_self') or x.member_role <> 'manager' then raise exception 'manager sign-in perms %', x.member_perms; end if;
+  if not x.ok or x.member_perms <> array_remove(array_remove(allk, 'refund_self'), 'online') or x.member_role <> 'manager' then raise exception 'manager sign-in perms %', x.member_perms; end if;
   select * into x from public.start_staff_session_by_code(s, '919100');
   if x.member_perms <> allk then raise exception 'owner sign-in perms'; end if;
 end $$;

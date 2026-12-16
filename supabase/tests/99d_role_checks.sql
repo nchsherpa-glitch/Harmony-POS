@@ -170,7 +170,7 @@ declare bad text;
 begin
   select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f' and pg_get_functiondef(p.oid) like '%is_store_admin(%'
-    and p.proname not in ('add_member', 'save_settings', 'save_role', 'delete_role');
+    and p.proname not in ('add_member', 'save_settings', 'save_role', 'delete_role', 'set_online_slot_max');
   if bad is not null then raise exception 'still on is_store_admin: %', bad; end if;
   select string_agg(p.proname, ', ') into bad from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f'
