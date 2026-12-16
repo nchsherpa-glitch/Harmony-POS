@@ -19,7 +19,8 @@ each sale, counted against reality) is step two of this project and gets its own
   ("Buff mince 120 g", "Bun 1 pcs"). The item shows its cost and margin while you edit.
 - Extras (modifiers) can have ingredient lines too, so "+ Cheese" adds a slice of cheddar's cost.
 - Every sale stores the food cost of each line at the moment of sale. Changing a price later never changes old days.
-- End of day (X/Z report) shows food cost and gross profit next to sales.
+- Back office → Reports → **Food cost** shows, for one day or a date range, net sales excl. moms, food cost, gross
+  profit and margin, per day and per menu item.
 - The recipe stays in sync: the guest/kitchen recipe and the "Leave out" chips come from the ingredient lines.
 
 ## Non-goals (this step)
@@ -50,9 +51,10 @@ each sale, counted against reality) is step two of this project and gets its own
 - **Stored cost.** Each sale line gets `cost_ore` (cost of the whole line, all its qty), written once by `create_sale`.
   Old lines have no cost (`null`) and reports say "no cost recorded" for them, never 0 kr. Refunds copy the cost share of
   what is refunded.
-- **Reports.** `period_report` gains `cost_ore` (sales minus refunds, only lines with a recorded cost),
-  `gross_profit_ore` (net sales ex moms − cost) and how many sold items had no cost recorded. New Z reports carry these;
-  old Z reports are frozen and stay as they were.
+- **Reports.** Food cost is shown only in Back office → Reports (manager or owner code), from a new admin-only report.
+  It is not put on X/Z reports: those are stored where every till sign-in can read them, and cashiers must not see
+  costs. X/Z reports stay exactly as they are. Lines with no recorded cost are counted and named ("12 items sold
+  without a recorded cost") instead of counted as 0 kr.
 - **Who.** Ingredients and costs are read and changed only by managers and the owner (Back office); the till never loads
   purchase prices. Deleting an ingredient that a recipe uses is refused; it can be switched off instead.
 
@@ -63,6 +65,8 @@ each sale, counted against reality) is step two of this project and gets its own
 - A switched-off ingredient still counts in recipes that use it (the burger still contains it).
 - Ingredient names are unique per shop (ignoring case), at most 40 letters; at most 200 ingredients, 30 lines per recipe.
 - The sale uses the recipe and prices as they are when the order is saved.
+- A menu item (or meal choice) with no ingredient lines has no recorded cost. An extra with no ingredient lines costs
+  0 kr. (most extras today are free toppings). Meal and leave-out lines cost 0 kr. themselves; gift cards are not food.
 
 ## Approaches considered
 
