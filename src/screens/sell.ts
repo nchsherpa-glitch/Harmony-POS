@@ -1,4 +1,6 @@
 import { menuSections } from '../menuSections'
+import { buildView, thanksView, welcomeView, type PayState } from '../display'
+import { openCustomerWindow, tillLink } from '../displayLink'
 import { SessionExpired, type GiftReason, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
 import { describeLine, isGiftLine, lineUnitOre, pricedBasket, toSalePayload, type BasketChoice, type BasketLine } from '../basket'
 import { danishDate, defaultValidUntil, GIFT_MAX, giftCardLabel } from '../giftcard'
@@ -29,6 +31,10 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   let dine: Dine = 'takeaway'
   let currentCat: string | null = null
   let menuScroll = 0
+  // The customer screen follows the till: what is being paid, and the calc the till itself last showed.
+  const link = tillLink()
+  let paying: PayState | null = null
+  let lastCalc = { amounts: [] as number[], total_ore: 0, vat_ore: 0 }
   let nextKey = 1
   // Discounts on this order. An item discount follows its basket line (lineKey), wherever that line moves.
   type TillDiscount = BasketDiscount & { lineKey?: string; voucher_id?: string }
@@ -63,7 +69,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       .filter((x) => x.extras.length > 0)
 
   function handleError(e: unknown, msgEl: Element | null) {
-    if (e instanceof SessionExpired) { closeModal(); nav.toPin(e.message); return }
+    if (e instanceof SessionExpired) { closeModal(); toPin(e.message); return }
     showMessage(msgEl, (e as Error).message)
   }
 
@@ -91,6 +97,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       }
     }
     const totals = { total_ore: calc.total_ore, vat_ore: calc.vat_ore }
+    lastCalc = { amounts: calc.amounts, total_ore: calc.total_ore, vat_ore: calc.vat_ore }
+    if (!document.getElementById('modal')) paying = null
     const discRow = (d: TillDiscount, i: number) => `<div class="disc-row">
         <span>− ${esc(d.name)} <span class="muted">${discountLabel(d.kind, d.value)}</span></span>
         <span>−${formatKr(calc.amounts[i] ?? 0)} <button class="link" data-undisc="${i}" aria-label="Remove discount">×</button></span>
@@ -181,16 +189,18 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
 
     root.querySelector('#orders')!.addEventListener('click', () => {
       if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return
+      welcome()
       ordersScreen(api, m, who, { back: () => sellScreen(api, m, who, nav), toPin: nav.toPin })
     })
     root.querySelector('#eod')!.addEventListener('click', () => {
       if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return
+      welcome()
       endOfDayScreen(api, m, who, { back: () => sellScreen(api, m, who, nav), toPin: nav.toPin })
     })
     root.querySelector('#switch')!.addEventListener('click', () => {
       if (basket.length && !confirm('Clear this order and switch user?')) return
       api.endStaffSession(token).catch(() => {})
-      nav.toPin()
+      toPin()
     })
     root.querySelectorAll<HTMLButtonElement>('[data-cat]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -226,6 +236,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     root.querySelector('#checkgift')?.addEventListener('click', giftCheckForm)
     root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach((b) =>
       b.addEventListener('click', () => resumeCard(openCards.find((a) => a.id === b.dataset.resume)!)))
+    root.querySelector('#custscreen')?.addEventListener('click', () => { openCustomerWindow(); show() })
+    show()
   }
 
   function add(line: Omit<BasketLine, 'key' | 'qty'>) {
@@ -425,26 +437,37 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     }
     const shown = priced().total_ore
     const changed = shown !== sale.total_ore
+    paying = { method: kind, to_pay_ore: sale.total_ore, gifts: [], given_ore: null }
+    show()
     if (kind === 'cash') cashBox(box, sale, changed)
     else if (kind === 'card') cardBox(box, sale, changed)
     else giftPayBox(box, sale, changed)
   }
 
   /** After a paid order: clear the basket and show the receipt. */
-  function paidDone(saleId: string, clearBasket = true) {
+  function paidDone(saleId: string, clearBasket = true, thanks?: { order_no: number; change_ore: number | null }) {
     closeModal()
+    paying = null
+    if (clearBasket && thanks) link.send(thanksView(m.store_name, thanks.order_no, thanks.change_ore))
     if (clearBasket) { basket = []; discounts = []; dine = 'takeaway'; currentCat = visibleCats[0]?.id ?? null }
     receiptScreen(api, m, saleId, who.member_name ?? '', settings, () => draw(), token)
   }
 
   function cardBox(box: HTMLElement, sale: CreatedSale, changed: boolean, resumeAttempt?: string, clearBasket = true, toPayLabel?: string) {
+    if (clearBasket) {
+      paying = { method: 'card', to_pay_ore: sale.total_ore, gifts: paying?.gifts ?? [], given_ore: null }
+      show()
+    }
     cardPayment({
       api, token, sale, box, resumeAttempt, toPayLabel,
-      paid: () => { openCards = openCards.filter((a) => a.sale_id !== sale.sale_id); paidDone(sale.sale_id, clearBasket) },
+      paid: () => {
+        openCards = openCards.filter((a) => a.sale_id !== sale.sale_id)
+        paidDone(sale.sale_id, clearBasket, { order_no: sale.order_no, change_ore: null })
+      },
       payCash: () => cashBox(box, sale, changed, clearBasket, toPayLabel),
       orderCancelled: () => { openCards = openCards.filter((a) => a.sale_id !== sale.sale_id); closeModal(); draw() },
       close: () => { closeModal(); draw() },
-      expired: (e) => { closeModal(); nav.toPin(e.message) },
+      expired: (e) => { closeModal(); toPin(e.message) },
     })
     if (changed) box.insertAdjacentHTML('afterbegin', '<div class="msg error">The menu changed since the order was started; this is the correct total.</div>')
   }
@@ -457,6 +480,10 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
 
   function cashBox(box: HTMLElement, sale: CreatedSale, changed: boolean, clearBasket = true, toPayLabel = 'To pay') {
     const total = sale.total_ore
+    if (clearBasket) {
+      paying = { method: 'cash', to_pay_ore: total, gifts: paying?.gifts ?? [], given_ore: null }
+      show()
+    }
     const quick = [...new Set([total, ...[5000, 10000, 20000, 50000, 100000].filter((v) => v > total)].slice(0, 5))]
     box.innerHTML = `
       <div class="muted">Order #${sale.order_no}${clearBasket ? ` · ${dine === 'eat_in' ? 'Eat in' : 'Takeaway'}` : ''}</div>
@@ -480,6 +507,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       const ok = given !== null && given >= total
       box.querySelector('#change')!.textContent = given === null ? '—' : ok ? formatKr(given - total) : 'Not enough'
       payBtn.disabled = !ok
+      if (clearBasket && paying) { paying.given_ore = given; show() }
     }
     input.addEventListener('input', update)
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !payBtn.disabled) payBtn.click() })
@@ -502,7 +530,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         return handleError(e, msg)
       }
       openCards = openCards.filter((a) => a.sale_id !== sale.sale_id)
-      paidDone(sale.sale_id, clearBasket)
+      paidDone(sale.sale_id, clearBasket, { order_no: sale.order_no, change_ore: given - total })
     })
     input.focus()
   }
@@ -622,9 +650,10 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           const r = await api.payGiftCard(token, sale.sale_id, input.value)
           go.disabled = false
           if (!r.ok) return showMessage(msg, GIFT_SAYS[r.reason] ?? 'That gift card can\'t be used.')
-          if (r.paid) return paidDone(sale.sale_id)
+          if (r.paid) return paidDone(sale.sale_id, true, { order_no: sale.order_no, change_ore: null })
           uses++
           due = r.still_to_pay_ore
+          if (paying) { paying.gifts.push({ last4: r.last4, amount_ore: r.used_ore }); paying.to_pay_ore = due; show() }
           status = `Used ${formatKr(r.used_ore)} · Left on card ${formatKr(r.balance_ore)} · Still to pay ${formatKr(due)}`
           render('choices')
         } catch (e) { go.disabled = false; handleError(e, msg) }
@@ -641,6 +670,15 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     return document.querySelector<HTMLElement>('#modal .modal')!
   }
   function closeModal() { document.getElementById('modal')?.remove() }
+
+  // ---------------- Customer screen ----------------
+  function show() {
+    link.send(buildView({ shop: m.store_name, footer: settings.receipt_footer, basket, menu,
+      discounts: discounts.map((d) => ({ name: d.name, lineKey: d.lineKey })), priced: lastCalc, pay: paying }))
+  }
+  function welcome() { paying = null; link.send(welcomeView(m.store_name, settings?.receipt_footer ?? null)) }
+  /** Leaving the till for the code screen: the customer sees Welcome. */
+  function toPin(notice?: string) { welcome(); nav.toPin(notice) }
 
   draw()
 }
