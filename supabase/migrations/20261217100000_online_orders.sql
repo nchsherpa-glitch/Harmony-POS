@@ -505,7 +505,7 @@ begin
     v_today := private.business_day_at(p_store, now());
     if not (private.staff_can(v_staff.staff_id, 'orders_past')
             or (v_sale.business_day = v_today and (private.staff_can(v_staff.staff_id, 'orders_today')
-                                                   or v_sale.staff_id = v_staff.staff_id))) then
+                                                   or coalesce(v_sale.staff_id = v_staff.staff_id, false)))) then  -- an online order has no staff member
       raise exception 'not allowed' using errcode = '42501';
     end if;
   else

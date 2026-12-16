@@ -224,3 +224,21 @@ end $$;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000099b2';
 do $$ begin perform public.cancel_sale(t.v('ap_tok'), t.v('ap_pending')::uuid); end $$;
 reset role;
+
+-- Someone without "See today's orders" can't open an online order (it has no staff member to match them against).
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000099b1';
+do $$
+declare s uuid := '99b00000-0000-0000-0000-000000000001'; r uuid;
+begin
+  perform t.unlock(s, 'manager');
+  r := public.save_role(s, null, 'Sell only', array[]::text[]);
+  perform public.upsert_staff(s, null, 'Seller99b', r, '393939', true);
+end $$;
+reset role;
+set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000099b2';
+do $$
+declare s uuid := '99b00000-0000-0000-0000-000000000001'; tok text := (select token from public.start_staff_session_by_code(s, '393939'));
+begin
+  perform t.expect_error(format('select public.order_detail(%L, %L, %L)', s, t.v('ap_online'), tok), 'not allowed');
+end $$;
+reset role;
