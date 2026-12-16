@@ -479,3 +479,20 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .swatch.auto { background: linear-gradient(135deg, var(--cobalt) 0 50%, #3b7be0 50% 100%); }
 .swatch.on { outline: 3px solid var(--cobalt); outline-offset: 2px; border-color: var(--snow); }
 .swatch:focus-visible { outline: 3px solid var(--lime-dark); outline-offset: 2px; }
+
+/* Roles grid (owner): what each role may do */
+.roles-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.roles-grid { width: auto; min-width: 100%; }
+.roles-grid th[data-role] { background: var(--cobalt); color: var(--snow); text-transform: none; font-size: 14px; text-align: center; min-width: 130px; vertical-align: top; }
+.roles-grid th[data-role]:first-of-type { border-top-left-radius: 8px; }
+.roles-grid th[data-role]:last-child { border-top-right-radius: 8px; }
+.roles-grid .r-owner { display: inline-block; padding: 8px 0; font-weight: 700; }
+.roles-grid .r-name { width: 120px; padding: 6px 8px; font-weight: 700; text-align: center; }
+.roles-grid .r-del { color: var(--lime); font-size: 13px; }
+.roles-grid td { text-align: center; padding: 8px; border-bottom: 1px solid var(--line); }
+.roles-grid td.r-label { text-align: left; min-width: 260px; }
+.roles-grid .r-group td { text-align: left; font-weight: 700; color: var(--cobalt); padding-top: 16px; border-bottom: 2px solid var(--line); }
+.roles-grid .r-perm { width: 22px; height: 22px; accent-color: var(--lime-dark); cursor: pointer; }
+.roles-grid .r-perm:disabled { cursor: not-allowed; }
+.roles-actions { display: flex; gap: 12px; margin-top: 16px; }
+.roles-actions .primary { width: auto; }
