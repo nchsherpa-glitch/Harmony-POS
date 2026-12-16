@@ -45,7 +45,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   // ---------------- List ----------------
   async function list() {
     let rows: OrderRow[]
-    try { rows = await api.listOrders(m.store_id, day) } catch (e) { return problem(e) }
+    try { rows = await api.listOrders(m.store_id, day, token) } catch (e) { return problem(e) }
     const byId = new Map(rows.map((r) => [r.id, r]))
     const shown = rows.filter((r) => !search || String(r.order_no) === search.trim())
     const paid = rows.filter((r) => r.status === 'paid')

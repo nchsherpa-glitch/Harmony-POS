@@ -125,6 +125,16 @@ export interface CardStarted { attempt_id: string; status: CardState; message: s
 export interface CardChecked { status: CardState; sale_id: string; transaction_code?: string | null; mismatch?: boolean }
 export interface OpenCardAttempt { id: string; sale_id: string; amount_ore: number; created_at: string; order_no: number }
 
+export interface HistoryFilters { staff_id?: string; method?: 'cash' | 'card' | 'giftcard'; dine?: 'eat_in' | 'takeaway'; kind?: 'sale' | 'refund'; order_no?: number }
+export interface HistoryRow {
+  id: string; business_day: string; order_no: number; finished_at: string | null; kind: 'sale' | 'refund'; refers_to: string | null
+  original_order_no: number | null; original_business_day: string | null; staff_name: string | null; summary: string | null
+  total_ore: number; net_ex_vat_ore: number; cost_ore: number; profit_ore: number; missing: number
+}
+export interface HistoryResult {
+  totals: { orders: number; net_ex_vat_ore: number; cost_ore: number; profit_ore: number; missing_lines: number }
+  rows: HistoryRow[]; has_more: boolean
+}
 export interface OrderRow {
   id: string; order_no: number; business_day: string; kind: 'sale' | 'refund'; refers_to: string | null
   dine: 'eat_in' | 'takeaway'; status: 'pending' | 'paid' | 'cancelled'; total_ore: number; created_at: string; finished_at: string | null
@@ -543,15 +553,22 @@ export function makeApi(db: SupabaseClient) {
     },
     // ---------- Orders and refunds ----------
     /** All orders and refunds of one business day (YYYY-MM-DD), newest first. */
-    async listOrders(storeId: string, day: string): Promise<OrderRow[]> {
-      const { data, error } = await db
-        .from('sales')
-        .select('id, order_no, business_day, kind, refers_to, dine, status, total_ore, created_at, finished_at, payments(method)')
-        .eq('store_id', storeId)
-        .eq('business_day', day)
-        .order('order_no', { ascending: false })
+    async listOrders(_storeId: string, day: string, token: string): Promise<OrderRow[]> {
+      const { data, error } = await db.rpc('till_orders', { p_token: token, p_day: day })
       if (error) throw plain(error)
-      return ((data ?? []) as any[]).map(({ payments, ...r }) => ({ ...r, methods: [...new Set(((payments ?? []) as any[]).map((p) => p.method))] }))
+      return (data ?? []) as OrderRow[]
+    },
+    /** Back office history: one page of 50 (page null = everything, for the download). */
+    async orderHistory(storeId: string, from: string, to: string, filters: HistoryFilters, page: number | null): Promise<HistoryResult> {
+      const { data, error } = await db.rpc('order_history', { p_store: storeId, p_from: from, p_to: to, p_filters: filters, p_page: page })
+      if (error) throw plain(error)
+      return data as HistoryResult
+    },
+    /** Food cost of each line of one order (line no. → øre, null = not recorded). */
+    async orderCosts(storeId: string, saleId: string): Promise<Map<number, number | null>> {
+      const { data, error } = await db.rpc('order_costs', { p_store: storeId, p_sale: saleId })
+      if (error) throw plain(error)
+      return new Map(((data ?? []) as { line_no: number; cost_ore: number | null }[]).map((l) => [l.line_no, l.cost_ore]))
     },
     /** Refund details: either the refunds made against an order, or the details of one refund. */
     async getRefunds(by: { original: string } | { refund: string }): Promise<RefundInfo[]> {
