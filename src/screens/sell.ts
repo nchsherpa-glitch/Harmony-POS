@@ -1,3 +1,4 @@
+import { menuSections } from '../menuSections'
 import { SessionExpired, type GiftReason, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
 import { describeLine, isGiftLine, lineUnitOre, pricedBasket, toSalePayload, type BasketChoice, type BasketLine } from '../basket'
 import { danishDate, defaultValidUntil, GIFT_MAX, giftCardLabel } from '../giftcard'
@@ -27,6 +28,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   let basket: BasketLine[] = []
   let dine: Dine = 'takeaway'
   let currentCat: string | null = null
+  let menuScroll = 0
   let nextKey = 1
   // Discounts on this order. An item discount follows its basket line (lineKey), wherever that line moves.
   type TillDiscount = BasketDiscount & { lineKey?: string; voucher_id?: string }
@@ -80,7 +82,6 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
 
   // ---------------- Main screen ----------------
   function draw(notice = '') {
-    const items = menu.items.filter((i) => i.category_id === currentCat)
     let calc = { amounts: [] as number[], perLine: [] as number[], total_ore: 0, vat_ore: 0 }
     let warn = ''
     for (;;) {
@@ -94,32 +95,19 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         <span>− ${esc(d.name)} <span class="muted">${discountLabel(d.kind, d.value)}</span></span>
         <span>−${formatKr(calc.amounts[i] ?? 0)} <button class="link" data-undisc="${i}" aria-label="Remove discount">×</button></span>
       </div>`
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const stamp = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`
     const root = mount(`
       <div class="sell">
-        <section class="sell-menu">
-          <div class="sell-top">
-            <span class="muted">Selling as <b>${esc(who.member_name)}</b></span>
-            <span><button class="link" id="orders">Orders &amp; refunds</button> · <button class="link" id="eod">End of day</button> · <button class="link" id="switch">Switch user</button></span>
+        <aside class="order-panel sell-basket">
+          <div class="who"><b>${esc(who.member_name)}</b> · ${stamp}</div>
+          <div class="seg">
+            <button class="${dine === 'eat_in' ? 'on' : ''}" data-dine="eat_in">Eat in</button>
+            <button class="${dine === 'takeaway' ? 'on' : ''}" data-dine="takeaway">Takeaway</button>
           </div>
-          <div class="cat-tabs">
-            ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
-          </div>
-          ${visibleCats.length ? '' : '<p class="hint">The menu is empty. A manager can add items in the Back office → Menu.</p>'}
-          <div class="item-grid">
-            ${items.map((i) => `<button class="item-btn ${i.active ? '' : 'soldout'}" data-item="${esc(i.id)}" ${i.active ? '' : 'disabled'}>
-                <span class="item-name">${esc(i.name)}</span>
-                <span class="item-price">${i.active ? formatKr(i.price_ore) : 'Sold out'}</span>
-              </button>`).join('')}
-          </div>
-        </section>
-        <aside class="sell-basket card">
           ${openCards.map((a) => `<div class="msg error open-card">Card payment for order #${a.order_no} (${formatKr(a.amount_ore)}) was not finished.
             <button class="link" data-resume="${esc(a.id)}">Check it now</button></div>`).join('')}
-          <h2>Order</h2>
-          <div class="seg">
-            <button class="${dine === 'takeaway' ? 'on' : ''}" data-dine="takeaway">Takeaway</button>
-            <button class="${dine === 'eat_in' ? 'on' : ''}" data-dine="eat_in">Eat in</button>
-          </div>
           <div class="basket-lines">
             ${basket.length ? basket.map((l) => {
               const d = describeLine(l, menu)
@@ -135,24 +123,61 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
                 ${discounts.map((d, i) => (d.lineKey === l.key ? discRow(d, i) : '')).join('')}
               </div>`
             }).join('') : '<p class="hint">Tap items to add them.</p>'}
+            ${discounts.map((d, i) => (d.lineKey ? '' : discRow(d, i))).join('')}
           </div>
-          ${discounts.map((d, i) => (d.lineKey ? '' : discRow(d, i))).join('')}
-          <div class="total-row"><span>Total</span><span id="total">${formatKr(totals.total_ore)}</span></div>
-          <div class="muted" style="text-align:right">incl. moms ${formatKr(totals.vat_ore)}</div>
-          <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
-          ${warn ? `<div class="msg error">${esc(warn)}</div>` : ''}
           <div class="gift-row">
             <button class="secondary" id="giftcard" ${giftLines() >= GIFT_MAX ? 'disabled' : ''}>Gift card</button>
             <button class="secondary" id="checkgift">Check gift card</button>
+            <button class="secondary" id="discount" ${hasFood() ? '' : 'disabled'}>Discount</button>
           </div>
-          <button class="secondary" id="discount" style="width:100%;margin-top:10px" ${hasFood() ? '' : 'disabled'}>Discount</button>
-          <button class="primary" id="cash" ${basket.length ? '' : 'disabled'}>Cash</button>
-          <button class="secondary" id="card" style="width:100%;margin-top:10px" ${basket.length && cardReady() ? '' : 'disabled'}>Card</button>
-          ${giftLines() ? '' : `<button class="secondary" id="giftpay" style="width:100%;margin-top:10px" ${basket.length ? '' : 'disabled'}>Gift card</button>`}
-          ${cardReady() ? '' : '<div class="hint" style="text-align:center;margin-top:4px">Card: no reader set up yet (Back office → Card reader)</div>'}
-          ${basket.length ? '<button class="link" id="clear" style="width:100%;margin-top:6px">Clear order</button>' : ''}
+          <div class="total-bar">
+            <div class="total-row"><span>Total</span><span id="total">${formatKr(totals.total_ore)}</span></div>
+            <div class="vat-line">incl. moms ${formatKr(totals.vat_ore)}</div>
+          </div>
+          <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
+          ${warn ? `<div class="msg error">${esc(warn)}</div>` : ''}
+          <div class="pay-row">
+            <button class="primary" id="cash" ${basket.length ? '' : 'disabled'}>Cash</button>
+            <button class="primary" id="card" ${basket.length && cardReady() ? '' : 'disabled'}>Card</button>
+            ${giftLines() ? '' : `<button class="primary" id="giftpay" ${basket.length ? '' : 'disabled'}>Gift card</button>`}
+          </div>
+          ${cardReady() ? '' : '<div class="hint reader-hint">Card: no reader set up yet (Back office → Card reader)</div>'}
+          <div class="till-links">
+            <button class="tl" id="orders">Orders &amp; refunds</button>
+            <button class="tl" id="eod">End of day</button>
+            <button class="tl" id="switch">Switch user</button>
+            ${basket.length ? '<button class="tl" id="clear">Clear order</button>' : ''}
+            <button class="tl" id="custscreen">Customer screen</button>
+          </div>
         </aside>
+        <section class="menu-panel">
+          <div class="cat-tabs">
+            ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
+          </div>
+          ${visibleCats.length ? '' : '<p class="hint">The menu is empty. A manager can add items in the Back office → Menu.</p>'}
+          ${menuSections(menu.items, visibleCats).map((sec) => `<section class="menu-sec" id="sec-${esc(sec.cat_id)}" data-sec="${esc(sec.cat_id)}">
+            <h3>${esc(sec.name)}</h3>
+            <div class="item-grid">
+              ${sec.items.map((i) => `<button class="item-btn shade-${sec.shade} ${i.active ? '' : 'soldout'}" data-item="${esc(i.id)}" ${i.active ? '' : 'disabled'}>
+                  <span class="item-name">${esc(i.name)}</span>
+                  <span class="item-price">${i.active ? formatKr(i.price_ore) : 'Sold out'}</span>
+                </button>`).join('')}
+            </div>
+          </section>`).join('')}
+        </section>
       </div>`)
+
+    // The menu scrolls on its own; the tab of the section at the top lights up, and keeps its place between redraws.
+    const panel = root.querySelector<HTMLElement>('.menu-panel')!
+    panel.scrollTop = menuScroll
+    const lightTab = () => {
+      const top = panel.getBoundingClientRect().top + (root.querySelector<HTMLElement>('.cat-tabs')?.offsetHeight ?? 0) + 80
+      let on = visibleCats[0]?.id ?? null
+      root.querySelectorAll<HTMLElement>('[data-sec]').forEach((s) => { if (s.getBoundingClientRect().top <= top) on = s.dataset.sec! })
+      currentCat = on
+      root.querySelectorAll<HTMLElement>('[data-cat]').forEach((t) => t.classList.toggle('on', t.dataset.cat === on))
+    }
+    panel.addEventListener('scroll', () => { menuScroll = panel.scrollTop; lightTab() })
 
     root.querySelector('#orders')!.addEventListener('click', () => {
       if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return
@@ -168,7 +193,14 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       nav.toPin()
     })
     root.querySelectorAll<HTMLButtonElement>('[data-cat]').forEach((b) =>
-      b.addEventListener('click', () => { currentCat = b.dataset.cat!; draw() }))
+      b.addEventListener('click', () => {
+        const sec = root.querySelector<HTMLElement>(`#sec-${CSS.escape(b.dataset.cat!)}`)
+        if (!sec) return
+        const tabs = root.querySelector<HTMLElement>('.cat-tabs')?.offsetHeight ?? 0
+        panel.scrollTo({ top: sec.offsetTop - tabs - 8 })
+        currentCat = b.dataset.cat!
+        root.querySelectorAll<HTMLElement>('[data-cat]').forEach((t) => t.classList.toggle('on', t === b))
+      }))
     root.querySelectorAll<HTMLButtonElement>('[data-dine]').forEach((b) =>
       b.addEventListener('click', () => { dine = b.dataset.dine as Dine; draw() }))
     root.querySelectorAll<HTMLButtonElement>('[data-item]').forEach((b) =>

@@ -133,7 +133,7 @@ main:has(.kitchen) { max-width: none; }
 .item-btn .item-price { color: var(--cobalt); font-weight: 800; }
 .item-btn.soldout { opacity: .45; cursor: not-allowed; }
 .item-btn.soldout .item-price { color: var(--danger); }
-.sell-basket { position: sticky; top: 16px; padding: 20px; }
+body:not(:has(.order-panel)) .sell-basket { position: sticky; top: 16px; padding: 20px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #eef4ff; border-radius: 12px; padding: 4px; margin-bottom: 12px; }
 .seg button { background: transparent; color: var(--cobalt); padding: 10px; }
 .seg button.on { background: var(--cobalt); color: var(--snow); }
@@ -312,3 +312,73 @@ table.orders tr.faded { color: var(--muted); }
 .gift-moves td { padding: 5px 4px; border-bottom: 1px solid #e6ebf5; }
 .gift-moves td.num { text-align: right; white-space: nowrap; }
 .refund-lines .greyed { opacity: .55; }
+
+/* ===== Till: dark layout in brand colours (order panel left, menu on one page right) ===== */
+.order-panel, .menu-panel { min-width: 0; }
+body:has(.sell) { background: var(--ink); color: var(--snow); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+body:has(.sell) main { max-width: none; width: 100%; margin: 0; padding: 0; flex: 1; min-height: 0; }
+body:has(.sell) .sell { display: grid; grid-template-columns: 360px 1fr; gap: 0; height: 100%; align-items: stretch; }
+body:has(.sell) .order-panel { background: #13264a; display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow: auto;
+  border-right: 1px solid #22396a; }
+body:has(.sell) .who { font-size: 14px; color: #c9d6ee; }
+body:has(.sell) .seg { background: #0b1a33; margin: 0; }
+body:has(.sell) .seg button { color: #c9d6ee; }
+body:has(.sell) .seg button.on { background: var(--cobalt); color: var(--snow); }
+body:has(.sell) .basket-lines { flex: 1; min-height: 120px; max-height: none; overflow: auto; background: #0b1a33; border-radius: 10px; padding: 0 10px; }
+body:has(.sell) .basket-lines .hint { color: #8ea3c7; margin: 14px 0; }
+body:has(.sell) .bline { border-bottom-color: #22396a; }
+body:has(.sell) .muted { color: #9fb2d4; }
+body:has(.sell) .qty button { background: #22396a; color: var(--snow); }
+body:has(.sell) .link { color: var(--lime); }
+body:has(.sell) .disc-row { color: var(--lime); }
+body:has(.sell) .gift-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin: 0; }
+body:has(.sell) .gift-row button { padding: 10px 6px; font-size: 14px; }
+body:has(.sell) .secondary { background: #22396a; color: var(--snow); }
+body:has(.sell) .secondary:hover:not(:disabled) { background: var(--cobalt); }
+.total-bar { background: var(--lime); color: var(--ink); border-radius: 12px; padding: 10px 16px; }
+.total-bar .total-row { margin: 0; font-size: 26px; }
+.total-bar .vat-line { text-align: right; font-size: 13px; font-weight: 600; }
+body:has(.sell) .pay-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; }
+body:has(.sell) .pay-row .primary { margin: 0; padding: 16px 6px; font-size: 18px; }
+body:has(.sell) .pay-row .primary:disabled { background: #22396a; color: #8ea3c7; opacity: 1; }
+body:has(.sell) .reader-hint { color: #8ea3c7; text-align: center; font-size: 13px; margin: 0; }
+body:has(.sell) .till-links { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+body:has(.sell) .tl { background: transparent; color: var(--snow); border: 1px solid #2e4a80; padding: 10px 6px; font-size: 14px; }
+body:has(.sell) .tl:hover { border-color: var(--lime); }
+body:has(.sell) #custscreen { grid-column: 1 / -1; border-color: var(--lime); color: var(--lime); }
+body:has(.sell) .menu-panel { overflow: auto; padding: 0 18px 24px; position: relative; }
+body:has(.sell) .menu-panel::after { content: ""; display: block; height: 70vh; } /* lets the last category scroll to the top */
+body:has(.sell) .cat-tabs { position: sticky; top: 0; z-index: 2; background: var(--ink); margin: 0; padding: 14px 0 10px; border-bottom: 1px solid #22396a; }
+body:has(.sell) .cat-tab { background: #13264a; color: #c9d6ee; }
+body:has(.sell) .cat-tab.on { background: var(--snow); color: var(--cobalt); }
+body:has(.sell) .menu-sec h3 { color: #c9d6ee; font-size: 15px; font-weight: 700; margin: 20px 0 8px; letter-spacing: .3px; }
+body:has(.sell) .menu-panel .item-btn { border: 2px solid transparent; color: var(--snow); min-height: 100px; }
+body:has(.sell) .menu-panel .item-btn .item-name { font-weight: 700; }
+body:has(.sell) .menu-panel .item-btn .item-price { color: var(--snow); opacity: .9; }
+.shade-0 { background: var(--cobalt) !important; }
+.shade-1 { background: #1f63c9 !important; }
+.shade-2 { background: var(--cobalt-dark) !important; }
+.shade-3 { background: #3b7be0 !important; }
+.shade-4 { background: #0b1a33 !important; border-color: var(--lime) !important; }
+body:has(.sell) .menu-panel .item-btn.shade-4 .item-price { color: var(--lime); }
+body:has(.sell) .menu-panel .item-btn:hover:not(:disabled) { border-color: var(--lime); }
+body:has(.sell) .menu-panel .item-btn.soldout { background: #2a3550 !important; border-color: transparent !important; opacity: .6; }
+body:has(.sell) .menu-panel .item-btn.soldout .item-price { color: #ffb3b3; }
+body:has(.sell) .hint { color: #9fb2d4; }
+body:has(.sell) .msg.error { background: #3a1420; color: #ffc9c9; border-color: #7a2a3a; }
+body:has(.sell) .msg.ok { background: #1d3300; color: #dcff9e; border-color: var(--lime-dark); }
+/* Pop-ups on the till match the dark look. */
+body:has(.sell) .modal { background: #13264a; color: var(--snow); border-color: #22396a; }
+body:has(.sell) .modal h2 { color: var(--snow); }
+body:has(.sell) .modal label { color: #c9d6ee; }
+body:has(.sell) .modal input, body:has(.sell) .modal select { background: #0b1a33; color: var(--snow); border-color: #2e4a80; }
+body:has(.sell) .modal .total-row.big { color: var(--lime); }
+body:has(.sell) .modal .item-btn { background: #0b1a33; color: var(--snow); border-color: #2e4a80; }
+body:has(.sell) .modal .item-btn.on { background: var(--cobalt); border-color: var(--lime); }
+body:has(.sell) .modal .item-btn .item-price { color: var(--lime); }
+body:has(.sell) .chip { background: #0b1a33; color: var(--snow); border-color: #2e4a80; }
+body:has(.sell) .chip.on { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+@media (max-width: 860px) {
+  body:has(.sell) { height: auto; overflow: auto; }
+  body:has(.sell) .sell { grid-template-columns: 1fr; height: auto; }
+}
