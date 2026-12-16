@@ -645,38 +645,16 @@ export function makeApi(db: SupabaseClient) {
     },
     /** Card payments that were started but whose result the till never saw (for example the till was closed). */
     async openCardAttempts(storeId: string): Promise<OpenCardAttempt[]> {
-      const { data, error } = await db
-        .from('card_attempts')
-        .select('id, sale_id, amount_ore, created_at, sales(order_no)')
-        .eq('store_id', storeId)
-        .eq('status', 'pending')
-        .order('created_at')
+      const { data, error } = await db.rpc('open_card_attempts', { p_store: storeId })
       if (error) throw plain(error)
-      return ((data ?? []) as any[]).map((r) => {
-        const sale = Array.isArray(r.sales) ? r.sales[0] : r.sales
-        return { id: r.id, sale_id: r.sale_id, amount_ore: r.amount_ore, created_at: r.created_at, order_no: sale?.order_no ?? 0 }
-      })
+      return (data ?? []) as OpenCardAttempt[]
     },
     // ---------- Kitchen ----------
     /** Orders still in the kitchen ("new") or waiting at the counter ("done"), paid since `sinceIso`, oldest first. */
-    async getKitchenTickets(storeId: string, sinceIso: string): Promise<KitchenTicket[]> {
-      const { data, error } = await db
-        .from('kitchen_tickets')
-        .select('sale_id, status, updated_at, sales!inner(order_no, dine, finished_at, sale_lines(line_no, parent_line_no, line_type, item_id, slot_name, name, qty))')
-        .eq('store_id', storeId)
-        .in('status', ['new', 'done'])
-        .gte('sales.finished_at', sinceIso)
+    async getKitchenTickets(token: string, sinceIso: string): Promise<KitchenTicket[]> {
+      const { data, error } = await db.rpc('kitchen_orders', { p_token: token, p_since: sinceIso })
       if (error) throw plain(error)
-      return ((data ?? []) as any[])
-        .map((r) => {
-          const sale = Array.isArray(r.sales) ? r.sales[0] : r.sales
-          return {
-            sale_id: r.sale_id, status: r.status, updated_at: r.updated_at,
-            order_no: sale.order_no, dine: sale.dine, paid_at: sale.finished_at,
-            lines: ([...(sale.sale_lines ?? [])] as KitchenLine[]).sort((a, b) => a.line_no - b.line_no),
-          } as KitchenTicket
-        })
-        .sort((a, b) => a.paid_at.localeCompare(b.paid_at))
+      return (data ?? []) as KitchenTicket[]
     },
     /** How many of each menu item were sold this business day (refunds taken off). Managers only. */
     async kitchenToday(token: string): Promise<KitchenToday> {

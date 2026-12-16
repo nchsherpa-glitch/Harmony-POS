@@ -81,26 +81,13 @@ describe('selling api', () => {
 })
 
 describe('kitchen api', () => {
-  it('reads tickets with explicit columns, oldest first, lines in order', async () => {
-    const log: string[] = []
-    const rows = [
-      { sale_id: 'b', status: 'new', updated_at: 'x', sales: { order_no: 2, dine: 'eat_in', finished_at: '2026-12-15T12:05:00Z',
-        sale_lines: [{ line_no: 2, parent_line_no: 1 }, { line_no: 1, parent_line_no: null }] } },
-      { sale_id: 'a', status: 'done', updated_at: 'x', sales: { order_no: 1, dine: 'takeaway', finished_at: '2026-12-15T12:00:00Z', sale_lines: [] } },
-    ]
-    const q: any = {
-      select(c: string) { log.push('select:' + c); return q },
-      eq(c: string, v: string) { log.push(`eq:${c}=${v}`); return q },
-      in(c: string, v: string[]) { log.push(`in:${c}=${v}`); return q },
-      gte(c: string, v: string) { log.push(`gte:${c}=${v}`); return Promise.resolve({ data: rows, error: null }) },
-    }
-    const t = await makeApi({ from: (n: string) => { log.push('from:' + n); return q } } as any).getKitchenTickets('s1', '2026-12-15T00:00:00Z')
-    expect(log.join()).not.toMatch(/\*/)
-    expect(log).toContain('eq:store_id=s1')
-    expect(log).toContain('in:status=new,done')
-    expect(t.map((x) => x.order_no)).toEqual([1, 2])
-    expect(t[1].lines.map((l) => l.line_no)).toEqual([1, 2])
-    expect(t[1].paid_at).toBe('2026-12-15T12:05:00Z')
+  it('reads tickets through the checked kitchen lookup, with the PIN ticket', async () => {
+    const calls: any[] = []
+    const rows = [{ sale_id: 'a', status: 'new', updated_at: 'x', order_no: 1, dine: 'takeaway', paid_at: '2026-12-15T12:00:00Z', lines: [] }]
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: rows, error: null }) } }
+    const t = await makeApi(db).getKitchenTickets('tok', '2026-12-15T00:00:00Z')
+    expect(calls).toEqual([['kitchen_orders', { p_token: 'tok', p_since: '2026-12-15T00:00:00Z' }]])
+    expect(t).toEqual(rows)
   })
   it('sends the PIN ticket with status changes and maps an expired ticket', async () => {
     const calls: any[] = []
@@ -126,17 +113,12 @@ describe('card api', () => {
       ['card_pair_reader', { p_store: 's1', p_code: 'abcd1234', p_name: 'Counter' }],
     ])
   })
-  it('reads unfinished card payments with explicit columns', async () => {
-    const log: string[] = []
-    const q: any = {
-      select(c: string) { log.push('select:' + c); return q },
-      eq(c: string, v: string) { log.push(`eq:${c}=${v}`); return q },
-      order() { return Promise.resolve({ data: [{ id: 'a', sale_id: 's', amount_ore: 6500, created_at: 'x', sales: { order_no: 4 } }], error: null }) },
-    }
-    const r = await makeApi({ from: () => q } as any).openCardAttempts('s1')
-    expect(log.join()).not.toMatch(/\*/)
-    expect(log).toContain('eq:status=pending')
-    expect(r).toEqual([{ id: 'a', sale_id: 's', amount_ore: 6500, created_at: 'x', order_no: 4 }])
+  it('reads unfinished card payments through the checked lookup', async () => {
+    const calls: any[] = []
+    const rows = [{ id: 'a', sale_id: 's', amount_ore: 6500, created_at: 'x', order_no: 4 }]
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: rows, error: null }) } }
+    expect(await makeApi(db).openCardAttempts('s1')).toEqual(rows)
+    expect(calls).toEqual([['open_card_attempts', { p_store: 's1' }]])
   })
 })
 

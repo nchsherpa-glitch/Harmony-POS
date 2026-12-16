@@ -89,7 +89,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
       const since = new Date(Date.now() - SHOW_HOURS * 3600000).toISOString()
       const needMenu = !menu || Date.now() - menuAt > MENU_REFRESH_MS
       const [next, counts, fresh_menu] = await Promise.all([
-        api.getKitchenTickets(m.store_id, since), api.kitchenToday(token), needMenu ? api.getMenu(m.store_id) : Promise.resolve(menu!)])
+        api.getKitchenTickets(token, since), api.kitchenToday(token), needMenu ? api.getMenu(m.store_id) : Promise.resolve(menu!)])
       if (gone()) return
       today = counts
       if (needMenu) {
