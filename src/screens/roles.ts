@@ -5,6 +5,12 @@ import { esc, showMessage } from '../ui'
 interface Draft { id: string; saved: boolean; name: string; kind: Role['kind']; perms: Set<string>; changed: boolean }
 
 /** The owner's Roles grid: what each role may do, down the side; one column per role. Changes are kept until Save. */
+let unsaved = false
+/** True while the Roles grid on screen has ticks or names that were not saved yet. */
+export function rolesUnsaved(): boolean {
+  return unsaved && document.getElementById('roles') !== null
+}
+
 export async function rolesSection(el: HTMLElement, api: Api, m: Membership, onChange: () => void): Promise<void> {
   let drafts: Draft[]
   let newNo = 0
@@ -23,6 +29,7 @@ export async function rolesSection(el: HTMLElement, api: Api, m: Membership, onC
   }
 
   function draw(notice = '', error = '') {
+    unsaved = drafts.some((d) => d.changed)
     const head = (d: Draft) => d.kind === 'owner'
       ? `<th data-role="${esc(d.id)}"><span class="r-owner">${esc(d.name)}</span></th>`
       : `<th data-role="${esc(d.id)}"><input class="r-name" maxlength="30" value="${esc(d.name)}" aria-label="Role name" />
@@ -55,15 +62,16 @@ export async function rolesSection(el: HTMLElement, api: Api, m: Membership, onC
     el.querySelectorAll<HTMLInputElement>('.r-perm').forEach((b) => b.addEventListener('change', () => {
       const d = find(b.dataset.role!)
       if (b.checked) d.perms.add(b.dataset.perm!); else d.perms.delete(b.dataset.perm!)
-      d.changed = true
+      d.changed = true; unsaved = true
     }))
     el.querySelectorAll<HTMLInputElement>('.r-name').forEach((i) => i.addEventListener('input', () => {
       const d = find(i.closest<HTMLElement>('th')!.dataset.role!)
-      d.name = i.value; d.changed = true
+      d.name = i.value; d.changed = true; unsaved = true
     }))
     el.querySelectorAll<HTMLButtonElement>('.r-del').forEach((b) => b.addEventListener('click', async () => {
       const d = find(b.closest<HTMLElement>('th')!.dataset.role!)
       if (!d.saved) { drafts = drafts.filter((x) => x !== d); return draw() }
+      if (!confirm(`Delete the role ${d.name}?`)) return
       b.disabled = true
       try {
         await api.deleteRole(m.store_id, d.id)

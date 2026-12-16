@@ -9,6 +9,7 @@ import { reportsScreen } from './reports'
 import { discountsScreen } from './discounts'
 import { giftCardsScreen } from './giftcards'
 import { ingredientsScreen } from './ingredients'
+import { rolesUnsaved } from './roles'
 import { historyScreen } from './history'
 
 export type OfficeTab = 'staff' | 'menu' | 'ingredients' | 'discounts' | 'giftcards' | 'card' | 'settings' | 'reports' | 'history'
@@ -38,9 +39,10 @@ export function backOffice(api: Api, m: Membership, who: StaffSession | null, ba
       <button class="link" id="back">Done — close back office</button>
     </div>
     <div id="office"></div>`)
+  const mayLeave = () => !rolesUnsaved() || confirm('Leave without saving the role changes?')
   root.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) =>
-    b.addEventListener('click', () => backOffice(api, m, who, back, b.dataset.tab as OfficeTab)))
-  root.querySelector('#back')!.addEventListener('click', back)
+    b.addEventListener('click', () => { if (mayLeave()) backOffice(api, m, who, back, b.dataset.tab as OfficeTab) }))
+  root.querySelector('#back')!.addEventListener('click', () => { if (mayLeave()) back() })
   if (tab === 'menu') menuScreen(api, m)
   else if (tab === 'ingredients') ingredientsScreen(api, m)
   else if (tab === 'discounts') discountsScreen(api, m)

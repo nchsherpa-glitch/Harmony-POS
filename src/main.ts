@@ -17,6 +17,7 @@ function setBar(html: string) {
 }
 
 async function signOut() {
+  if (!confirm("Sign out this till? You'll need the account password to sign in again.")) return
   if (membership) await api.closeBackOffice(membership.store_id).catch(() => {})
   await api.signOut()
   membership = null

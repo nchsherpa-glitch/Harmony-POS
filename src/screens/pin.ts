@@ -202,8 +202,15 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
         ${can(r.member_perms, 'kitchen') ? '<button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>' : ''}
         ${hasBackOffice(r.member_perms) ? '<button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office</button>' : ''}
         ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}
-        <button class="link" id="done" style="width:100%;margin-top:8px">Done — next person</button>
+        <button class="secondary" id="done" style="width:100%;margin-top:12px">Done — next person</button>
       </div>`)
+    // Show the role's own name (e.g. "Cashier") rather than its level, once it is known.
+    Promise.all([api.listStaff(m.store_id), api.listRoles(m.store_id)]).then(([staff, roles]) => {
+      const roleId = staff.find((s) => s.id === r.member_id)?.role_id
+      const name = roles.find((x) => x.id === roleId)?.name
+      const tag = root.querySelector('.role-tag')
+      if (name && tag) tag.textContent = name
+    }).catch(() => { /* keep the level */ })
     root.querySelector('#manage')?.addEventListener('click', () => nav.manageStaff(r))
     root.querySelector('#sell')!.addEventListener('click', () => nav.sell(r))
     root.querySelector('#kitchen')?.addEventListener('click', () => nav.kitchen(r))
