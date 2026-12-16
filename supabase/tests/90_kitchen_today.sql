@@ -82,7 +82,7 @@ begin
   perform t.expect_error(format('select public.kitchen_today(%L)', cash), 'only a manager can use the kitchen screen');
   perform t.expect_error(format('select public.kitchen_today(%L)', 'made-up'), 'PIN sign-in has expired');
   j := public.kitchen_today(mgr);
-  if j->>'business_day' <> (select business_day::text from public.sales where store_id = s order by created_at desc limit 1) then raise exception 'wrong day %', j; end if;
+  if j->>'business_day' <> (select business_day::text from t.sales where store_id = s order by created_at desc limit 1) then raise exception 'wrong day %', j; end if;
   -- Classic 2 - 1 = 1, Double 1 (from the meal), Coke 2. Meals themselves and extras are not counted.
   if (select jsonb_object_agg(x->>'item_id', (x->>'qty')::int) from jsonb_array_elements(j->'items') x) <>
      jsonb_build_object(t.v('k9_classic'), 1, t.v('k9_dbl'), 1, t.v('k9_coke'), 2) then raise exception 'counts wrong: %', j; end if;

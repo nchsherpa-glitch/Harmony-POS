@@ -141,7 +141,7 @@ end $$;
 reset role;
 do $$
 begin
-  if (select approved_by from public.refunds where original_sale_id = t.v('rc_sale')::uuid) <> t.v('rc_cash')::uuid then
+  if (select approved_by from t.refunds where original_sale_id = t.v('rc_sale')::uuid) <> t.v('rc_cash')::uuid then
     raise exception 'a refund without a PIN records the person as approver'; end if;
 end $$;
 

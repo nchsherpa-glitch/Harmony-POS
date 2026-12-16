@@ -83,14 +83,14 @@ begin
   if (r->>'vat_ore')::int <> 2800 then raise exception 'expected moms 2800, got %', r->>'vat_ore'; end if;
   if (r->>'order_no')::int <> 1 then raise exception 'first order of the day should be #1'; end if;
   sale := (r->>'sale_id')::uuid;
-  if (select count(*) from public.sale_lines where sale_id = sale) <> 2 then raise exception 'burger + cheese = 2 lines'; end if;
-  if (select status from public.sales where id = sale) <> 'pending' then raise exception 'new order should wait for payment'; end if;
+  if (select count(*) from t.sale_lines where sale_id = sale) <> 2 then raise exception 'burger + cheese = 2 lines'; end if;
+  if (select status from t.sales where id = sale) <> 'pending' then raise exception 'new order should wait for payment'; end if;
 
   -- Cash
   perform t.expect_error(format('select public.pay_cash(%L, %L, 13999)', tok, sale), 'less than the total');
   c := public.pay_cash(tok, sale, 20000);
   if (c->>'change_ore')::int <> 6000 then raise exception 'change should be 60 kr'; end if;
-  if (select status from public.sales where id = sale) <> 'paid' then raise exception 'sale should be paid'; end if;
+  if (select status from t.sales where id = sale) <> 'paid' then raise exception 'sale should be paid'; end if;
   if (select status from public.kitchen_tickets where sale_id = sale) <> 'new' then raise exception 'kitchen should get the order'; end if;
   perform t.expect_error(format('select public.pay_cash(%L, %L, 20000)', tok, sale), 'already paid');
   perform t.expect_error(format('select public.cancel_sale(%L, %L)', tok, sale), 'need a refund');
@@ -103,14 +103,14 @@ begin
           jsonb_build_object('slot_id', s_drink, 'item_id', coke)))));
   if (r2->>'total_ore')::int <> 11400 then raise exception 'meal should be 11400 øre, got %', r2->>'total_ore'; end if;
   if (r2->>'order_no')::int <> 2 then raise exception 'second order should be #2'; end if;
-  select count(*) into n from public.sale_lines where sale_id = (r2->>'sale_id')::uuid;
+  select count(*) into n from t.sale_lines where sale_id = (r2->>'sale_id')::uuid;
   if n <> 5 then raise exception 'meal + 3 choices + bacon = 5 lines, got %', n; end if;
-  if (select parent_line_no from public.sale_lines where sale_id = (r2->>'sale_id')::uuid and line_type = 'extra') <>
-     (select line_no from public.sale_lines where sale_id = (r2->>'sale_id')::uuid and slot_name = 'Burger') then
+  if (select parent_line_no from t.sale_lines where sale_id = (r2->>'sale_id')::uuid and line_type = 'extra') <>
+     (select line_no from t.sale_lines where sale_id = (r2->>'sale_id')::uuid and slot_name = 'Burger') then
     raise exception 'bacon must belong to the burger inside the meal';
   end if;
   perform public.cancel_sale(tok, (r2->>'sale_id')::uuid);
-  if (select status from public.sales where id = (r2->>'sale_id')::uuid) <> 'cancelled' then raise exception 'should be cancelled'; end if;
+  if (select status from t.sales where id = (r2->>'sale_id')::uuid) <> 'cancelled' then raise exception 'should be cancelled'; end if;
   if exists (select 1 from public.kitchen_tickets where sale_id = (r2->>'sale_id')::uuid) then raise exception 'unpaid orders never reach the kitchen'; end if;
 
   -- Order rules
@@ -154,8 +154,8 @@ begin
   perform t.expect_error('select count(*) from public.staff_sessions', 'permission denied');
   perform t.expect_error('select count(*) from public.order_counters', 'permission denied');
 
-  -- Reading is fine for this store's accounts.
-  if (select count(*) from public.sales) < 2 then raise exception 'till should see its store''s sales'; end if;
+  -- Order rows are read only through public.order_detail (roles); direct reads are refused.
+  perform t.expect_error('select count(*) from public.sales', 'permission denied');
   perform public.end_staff_session(tok);
   perform t.expect_error(format('select public.create_sale(%L, %L, %L)', tok, 'takeaway',
     jsonb_build_array(jsonb_build_object('item_id', burger))), 'PIN sign-in has expired');
@@ -179,8 +179,10 @@ reset role;
 -- Outsider sees nothing.
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000a9'; select t.unlock_all();
 do $$ begin
-  if (select count(*) from public.sales) + (select count(*) from public.sale_lines) + (select count(*) from public.payments)
-     + (select count(*) from public.kitchen_tickets) <> 0 then raise exception 'outsider must not see sales'; end if;
+  perform t.expect_error('select count(*) from public.sales', 'permission denied');
+  perform t.expect_error('select count(*) from public.sale_lines', 'permission denied');
+  perform t.expect_error('select count(*) from public.payments', 'permission denied');
+  if (select count(*) from public.kitchen_tickets) <> 0 then raise exception 'outsider must not see sales'; end if;
 end $$;
 reset role;
 
@@ -202,7 +204,7 @@ end $$;
 do $$
 declare r record; prev text := null; seq bigint := 0;
 begin
-  for r in select * from public.sales where store_id = '30000000-0000-0000-0000-000000000003' and chain_seq is not null order by chain_seq loop
+  for r in select * from t.sales where store_id = '30000000-0000-0000-0000-000000000003' and chain_seq is not null order by chain_seq loop
     seq := seq + 1;
     if r.chain_seq <> seq then raise exception 'chain numbers must have no gaps'; end if;
     if r.prev_hash is distinct from prev then raise exception 'sale % does not point at the previous sale', r.order_no; end if;

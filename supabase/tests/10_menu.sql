@@ -12,6 +12,13 @@ begin
   raise exception 'expected error like "%" but the statement succeeded: %', p_pattern, p_sql;
 end $$;
 grant usage on schema t to authenticated, anon;
+-- The tests check results in the order tables, which the app may no longer read directly: read-only copies for the tests.
+create view t.sales as select * from public.sales;
+create view t.sale_lines as select * from public.sale_lines;
+create view t.payments as select * from public.payments;
+create view t.sale_discounts as select * from public.sale_discounts;
+create view t.refunds as select * from public.refunds;
+grant select on t.sales, t.sale_lines, t.payments, t.sale_discounts, t.refunds to authenticated, anon;
 grant execute on function t.expect_error(text, text) to authenticated, anon;
 -- Opens the back office for the current account, as a manager/owner code would (open_back_office).
 -- The unlock names an active staff member of that role (or any manager/owner); call again after adding staff.

@@ -53,7 +53,7 @@ begin
   for i in 1..5 loop rf := public.create_refund(tok, sale, lines, 'Wrong order', 'cash', mia, '111100'); end loop;
   rf := public.create_refund(tok, sale, lines, 'Wrong order', 'cash', mia, '555500');
   if rf->>'reason' <> 'locked' then raise exception 'five wrong PINs lock the manager: %', rf; end if;
-  if exists (select 1 from public.sales where refers_to = sale) then raise exception 'nothing may be refunded without approval'; end if;
+  if exists (select 1 from t.sales where refers_to = sale) then raise exception 'nothing may be refunded without approval'; end if;
 
   -- Input checks
   perform t.expect_error(format('select public.create_refund(%L, %L, %L, %L, %L, %L, %L)', tok, sale, lines, 'x', 'cash', max_id, '999900'), 'short reason');
@@ -67,14 +67,14 @@ begin
   -- 1 burger with its cheese, cash, approved by Max: 70 kr back, moms 14.
   rf := public.create_refund(tok, sale, lines, 'Wrong order', 'cash', max_id, '999900');
   if not (rf->>'ok')::boolean or (rf->>'total_ore')::int <> 7000 then raise exception 'refund: %', rf; end if;
-  select * into rs from public.sales where id = (rf->>'refund_id')::uuid;
+  select * into rs from t.sales where id = (rf->>'refund_id')::uuid;
   if rs.kind <> 'refund' or rs.refers_to <> sale or rs.status <> 'paid' or rs.vat_ore <> 1400 or rs.dine <> 'eat_in' or rs.chain_seq is null then
     raise exception 'refund sale not right: %', row_to_json(rs); end if;
-  if (select count(*) from public.sale_lines where sale_id = rs.id) <> 2
-     or not exists (select 1 from public.sale_lines where sale_id = rs.id and line_no = 2 and parent_line_no = 1 and name = 'Cheese' and qty = 1 and line_total_ore = 500)
+  if (select count(*) from t.sale_lines where sale_id = rs.id) <> 2
+     or not exists (select 1 from t.sale_lines where sale_id = rs.id and line_no = 2 and parent_line_no = 1 and name = 'Cheese' and qty = 1 and line_total_ore = 500)
   then raise exception 'refund lines should be 1 burger + its cheese'; end if;
-  if not exists (select 1 from public.payments where sale_id = rs.id and method = 'cash' and amount_ore = 7000) then raise exception 'cash out expected'; end if;
-  if (select approved_by from public.refunds where sale_id = rs.id) <> max_id then raise exception 'approver must be kept'; end if;
+  if not exists (select 1 from t.payments where sale_id = rs.id and method = 'cash' and amount_ore = 7000) then raise exception 'cash out expected'; end if;
+  if (select approved_by from t.refunds where sale_id = rs.id) <> max_id then raise exception 'approver must be kept'; end if;
   if t.failed(max_id) <> 0 then raise exception 'a correct PIN resets the count'; end if;
 
   -- What is left: 1 burger, 1 fries.
@@ -97,9 +97,9 @@ begin
   rf := public.create_refund(tok, (r->>'sale_id')::uuid, '[{"line_no":1,"qty":1}]', 'Cold food', 'cash', max_id, '999900');
   if (rf->>'total_ore')::int <> (r->>'total_ore')::int then raise exception 'whole meal back: % vs %', rf, r; end if;
   if (select string_agg(line_no || ':' || coalesce(parent_line_no::text, '-') || ':' || name, ',' order by line_no)
-      from public.sale_lines where sale_id = (rf->>'refund_id')::uuid)
+      from t.sale_lines where sale_id = (rf->>'refund_id')::uuid)
      <> (select string_agg(line_no || ':' || coalesce(parent_line_no::text, '-') || ':' || name, ',' order by line_no)
-      from public.sale_lines where sale_id = (r->>'sale_id')::uuid)
+      from t.sale_lines where sale_id = (r->>'sale_id')::uuid)
   then raise exception 'meal lines should be copied with the same shape'; end if;
 
   -- Card: pay by card, refund part of it back to the card through SumUp.
@@ -112,17 +112,17 @@ begin
   insert into t.vars values ('card_sale', sale);
 
   -- SumUp refuses → nothing recorded.
-  n := (select count(*) from public.sales where refers_to = sale);
+  n := (select count(*) from t.sales where refers_to = sale);
   perform t.sumup_says('POST', '%/v0.1/me/refund/7f0b2e9c-1111-2222-3333-444455556666', 409, '{"detail":"The transaction is not refundable in its current state"}');
   perform t.expect_error(format('select public.create_refund(%L, %L, %L, %L, %L, %L, %L)', tok, sale, lines, 'Wrong order', 'card', max_id, '999900'), 'not refundable');
-  if (select count(*) from public.sales where refers_to = sale) <> n then raise exception 'a failed card refund must leave nothing behind'; end if;
+  if (select count(*) from t.sales where refers_to = sale) <> n then raise exception 'a failed card refund must leave nothing behind'; end if;
 
   -- SumUp accepts → refund of 1 burger (65 kr) back to the card.
   perform t.sumup_says('POST', '%/v0.1/me/refund/7f0b2e9c-1111-2222-3333-444455556666', 204, '');
   rf := public.create_refund(tok, sale, lines, 'Wrong order', 'card', max_id, '999900');
   if not (rf->>'ok')::boolean or (rf->>'total_ore')::int <> 6500 then raise exception 'card refund: %', rf; end if;
   if (select content::jsonb from t.last_call()) <> '{"amount": 65.00}'::jsonb then raise exception 'SumUp should be asked for 65.00'; end if;
-  if not exists (select 1 from public.payments where sale_id = (rf->>'refund_id')::uuid and method = 'card' and amount_ore = 6500 and external_ref = 'TXR1') then
+  if not exists (select 1 from t.payments where sale_id = (rf->>'refund_id')::uuid and method = 'card' and amount_ore = 6500 and external_ref = 'TXR1') then
     raise exception 'card refund payment should carry the SumUp reference'; end if;
   -- The other burger may go back in cash instead.
   rf := public.create_refund(tok, sale, lines, 'Customer complaint', 'cash', max_id, '999900');
@@ -131,7 +131,7 @@ begin
   -- Direct writes are refused.
   perform t.expect_error(format('insert into public.refunds (sale_id, original_sale_id, store_id, reason, approved_by, lines) values (%L, %L, %L, %L, %L, %L)',
     sale, sale, '30000000-0000-0000-0000-000000000003', 'x', max_id, '[]'), 'permission denied');
-  if (select count(*) from public.refunds) < 5 then raise exception 'the till should see the refunds'; end if;
+  perform t.expect_error('select count(*) from public.refunds', 'permission denied');  -- read through order_detail
 end $$;
 reset role;
 
@@ -141,7 +141,7 @@ do $$ declare ss record; olga uuid := (select id from public.staff where display
   select * into ss from public.start_staff_session_by_code((select store_id from public.staff where id = olga), '444400');
   perform t.expect_error(format('select public.create_refund(%L, %L, %L, %L, %L, %L, %L)', ss.token, (select v from t.vars where k='cash_sale'),
     '[{"line_no":1,"qty":1}]', 'Wrong order', 'cash', olga, '444400'), 'order not found');
-  if (select count(*) from public.refunds) <> 0 then raise exception 'other shop must not see refunds'; end if;
+  perform t.expect_error('select count(*) from public.refunds', 'permission denied');
 end $$;
 reset role;
 set role anon;
@@ -154,10 +154,10 @@ reset role;
 do $$ declare bad int; begin
   perform t.expect_error('update public.refunds set reason = ''changed''', 'can never be changed');
   perform t.expect_error('delete from public.refunds', 'can never be changed');
-  select count(*) into bad from public.sales s where s.hash is not null
+  select count(*) into bad from t.sales s where s.hash is not null
     and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash);
   if bad <> 0 then raise exception 'hash chain broken'; end if;
   if (select count(*) from public.audit_log where action = 'refund') <> 5 then raise exception 'each refund is logged'; end if;
-  if exists (select 1 from public.sales s where s.kind = 'refund' and not exists (select 1 from public.refunds r where r.sale_id = s.id)) then
+  if exists (select 1 from t.sales s where s.kind = 'refund' and not exists (select 1 from t.refunds r where r.sale_id = s.id)) then
     raise exception 'every refund has its details'; end if;
 end $$;

@@ -331,23 +331,31 @@ describe('gift card api', () => {
     expect(await rec(null).api.findGiftCard('s', 'x')).toBeNull()
   })
   it('a receipt shows each gift card paid with, its last 4 and what is left on it', async () => {
-    const log: string[] = []
-    const rows: Record<string, unknown[]> = {
-      sales: [{ id: 's1', vat_rate: '25.00' }], sale_lines: [], sale_discounts: [],
+    const calls: any[] = []
+    const detail = { sale: { id: 's1', vat_rate: '25.00', kind: 'sale' }, lines: [], discounts: [], refunds: [], sold_cards: [], gift_returned: [],
       payments: [{ method: 'giftcard', amount_ore: 3000, external_ref: 'c1' }, { method: 'cash', amount_ore: 500, external_ref: null }],
-      gift_cards: [{ id: 'c1', code_last4: 'Q2XD', gift_card_moves: [{ amount_ore: 10000 }, { amount_ore: -3000 }] }],
-    }
-    const db: any = { from: (t: string) => {
-      const res = Promise.resolve({ data: rows[t], error: null })
-      const q: any = { select: (c: string) => { log.push(`${t}:${c}`); return q }, eq: () => q, in: (c: string, v: string[]) => { log.push(`in:${c}=${v}`); return res },
-        order: () => res, limit: () => res }
-      return q
-    } }
-    const s = await makeApi(db).getSale('s1')
+      gift_cards: [{ id: 'c1', code_last4: 'Q2XD', balance_ore: 7000 }] }
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: detail, error: null }) } }
+    const s = await makeApi(db).getSale('s1', { storeId: 'st', token: 'tok' })
+    expect(calls).toEqual([['order_detail', { p_store: 'st', p_sale: 's1', p_token: 'tok' }]])
     expect(s.payments[0]).toMatchObject({ method: 'giftcard', last4: 'Q2XD', balance_ore: 7000 })
     expect(s.payments[1].last4).toBeUndefined()
-    expect(log).toContain('in:id=c1')
-    expect(log.join()).not.toMatch(/\*|code[,)]/)
+    expect(s.vat_rate).toBe(25)
+    expect(s.sold_cards).toBeUndefined()
+  })
+})
+
+describe('order details', () => {
+  it('the back office reads an order for the shop, without a till sign-in', async () => {
+    const calls: any[] = []
+    const detail = { sale: { id: 'r1' }, lines: [], payments: [], discounts: [], gift_cards: [], sold_cards: [], gift_returned: [{ card_id: 'c1', amount_ore: 2000 }],
+      refunds: [{ sale_id: 'r1', original_sale_id: 's1' }, { sale_id: 'r2', original_sale_id: 's1' }] }
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: detail, error: null }) } }
+    const api = makeApi(db)
+    expect((await api.getRefunds({ refund: 'r1' }, { storeId: 'st' })).map((r) => r.sale_id)).toEqual(['r1'])
+    expect((await api.getRefunds({ original: 's1' }, { storeId: 'st' })).length).toBe(2)
+    expect([...(await api.giftReturned('s1', { storeId: 'st' }))]).toEqual([['c1', 2000]])
+    expect(calls[0]).toEqual(['order_detail', { p_store: 'st', p_sale: 'r1' }])
   })
 })
 

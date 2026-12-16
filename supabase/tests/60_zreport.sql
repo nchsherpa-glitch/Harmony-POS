@@ -9,7 +9,7 @@ insert into public.store_members values
   ('60000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-0000000000f6','till', now()),
   ('60000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-0000000000d6','manager', now());
 create function t.store_seqs_once() returns int language sql security definer as $$
-  select count(*)::int from public.sales s where s.store_id = '60000000-0000-0000-0000-000000000006' and s.chain_seq is not null
+  select count(*)::int from t.sales s where s.store_id = '60000000-0000-0000-0000-000000000006' and s.chain_seq is not null
     and (select count(*) from public.z_reports z where z.store_id = s.store_id and s.chain_seq between z.from_seq and z.to_seq) <> 1 $$;
 grant execute on function t.store_seqs_once() to authenticated;
 
@@ -65,7 +65,7 @@ end $$;
 reset role;
 -- Card payment for order 2, recorded the way card_check does it.
 insert into public.payments (sale_id, store_id, method, amount_ore, external_ref)
-select id, store_id, 'card', total_ore, 'TXZ2' from public.sales where id = (select v from t.vars where k='z_s2')::uuid;
+select id, store_id, 'card', total_ore, 'TXZ2' from t.sales where id = (select v from t.vars where k='z_s2')::uuid;
 select private.finish_sale((select v from t.vars where k='z_s2')::uuid, 'paid');
 
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000f6'; select t.unlock_all();

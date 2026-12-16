@@ -47,13 +47,13 @@ begin
     jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('g_student'))));
   sid := (r->>'sale_id')::uuid;
   if (r->>'total_ore')::int <> 25850 or (r->>'vat_ore')::int <> 1170 or (r->>'discount_ore')::int <> 650 then raise exception 'totals wrong: %', r; end if;
-  if (select array_agg(line_type || ':' || line_total_ore || ':' || discount_ore order by line_no) from public.sale_lines where sale_id = sid)
+  if (select array_agg(line_type || ':' || line_total_ore || ':' || discount_ore order by line_no) from t.sale_lines where sale_id = sid)
      <> array['item:6500:650', 'giftcard:20000:0'] then raise exception 'lines wrong'; end if;
-  if (select name || '/' || qty || '/' || coalesce(item_id::text, '-') from public.sale_lines where sale_id = sid and line_no = 2) <> 'Gift card/1/-' then raise exception 'card line wrong'; end if;
+  if (select name || '/' || qty || '/' || coalesce(item_id::text, '-') from t.sale_lines where sale_id = sid and line_no = 2) <> 'Gift card/1/-' then raise exception 'card line wrong'; end if;
   select * into card from public.gift_cards where sold_sale_id = sid;
   if card.value_ore <> 20000 or card.sold_line_no <> 2 or not card.active then raise exception 'card row wrong'; end if;
   -- Valid-until left out: 3 years from the business day.
-  if card.valid_until <> (select business_day from public.sales where id = sid) + interval '3 years' then raise exception 'default valid-until wrong: %', card.valid_until; end if;
+  if card.valid_until <> (select business_day from t.sales where id = sid) + interval '3 years' then raise exception 'default valid-until wrong: %', card.valid_until; end if;
   perform t.expect_error('select code from private.gift_card_codes', 'permission denied');
   perform t.expect_error('select code from public.gift_cards', 'column "code" does not exist');
   perform t.expect_error(format('update public.gift_cards set value_ore = 1 where id = %L', card.id), 'permission denied');
@@ -89,7 +89,7 @@ begin
   -- A gift card in the middle: the item discount on the coke (position 3) works on the coke alone.
   r := public.create_sale(tok, 'eat_in', jsonb_build_array(t.food('g_burger'), t.card(10000, (current_date + 400)::text), t.food('g_coke')),
     jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('g_half'),'line',3)));
-  if (r->>'total_ore')::int <> 6500 + 10000 + 1250 or (select array_agg(discount_ore order by line_no) from public.sale_lines where sale_id = (r->>'sale_id')::uuid) <> array[0, 0, 1250]
+  if (r->>'total_ore')::int <> 6500 + 10000 + 1250 or (select array_agg(discount_ore order by line_no) from t.sale_lines where sale_id = (r->>'sale_id')::uuid) <> array[0, 0, 1250]
     then raise exception 'discount next to a card wrong: %', r; end if;
   if (select valid_until from public.gift_cards where sold_sale_id = (r->>'sale_id')::uuid) <> current_date + 400 then raise exception 'chosen valid-until not kept'; end if;
   -- An order discount with only gift cards has nothing to discount.
@@ -120,7 +120,7 @@ do $$ begin
   exception when others then if sqlerrm = 'moves must be frozen' then raise; end if;
   end;
   -- Every finished sale still matches its hash.
-  if exists (select 1 from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
+  if exists (select 1 from t.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
     then raise exception 'hash mismatch'; end if;
 end $$;
 -- After 15 minutes the till can no longer read the full code (reprints show the last 4 only).
@@ -209,18 +209,18 @@ begin
   j := public.pay_giftcard(tok, o, a);
   if not (j->>'ok')::boolean or (j->>'used_ore')::int <> 6500 or (j->>'balance_ore')::int <> 3500 or (j->>'still_to_pay_ore')::int <> 0 or not (j->>'paid')::boolean
     then raise exception 'first payment wrong: %', j; end if;
-  if (select status from public.sales where id = o) <> 'paid' or not exists (select 1 from public.kitchen_tickets where sale_id = o) then raise exception 'not paid'; end if;
-  if (select method || ':' || amount_ore || ':' || external_ref from public.payments where sale_id = o) <> 'giftcard:6500:' || card_a then raise exception 'payment row wrong'; end if;
+  if (select status from t.sales where id = o) <> 'paid' or not exists (select 1 from public.kitchen_tickets where sale_id = o) then raise exception 'not paid'; end if;
+  if (select method || ':' || amount_ore || ':' || external_ref from t.payments where sale_id = o) <> 'giftcard:6500:' || card_a then raise exception 'payment row wrong'; end if;
   perform t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', tok, o, a), 'this order is already paid or cancelled');
 
   -- 2 cokes (50 kr): the card has 35 kr; 15 kr still to pay in cash.
   o := t.order('g_coke', 'g_coke');
   j := public.pay_giftcard(tok, o, a);
   if (j->>'used_ore')::int <> 3500 or (j->>'balance_ore')::int <> 0 or (j->>'still_to_pay_ore')::int <> 1500 or (j->>'paid')::boolean then raise exception 'second payment wrong: %', j; end if;
-  if (select status from public.sales where id = o) <> 'pending' then raise exception 'must still be open'; end if;
+  if (select status from t.sales where id = o) <> 'pending' then raise exception 'must still be open'; end if;
   perform t.expect_error(format('select public.pay_cash(%L, %L, 1000)', tok, o), 'the cash given is less than the total');
   if (public.pay_cash(tok, o, 2000)->>'change_ore')::int <> 500 then raise exception 'change wrong'; end if;
-  if (select array_agg(method || ':' || amount_ore order by created_at, method desc) from public.payments where sale_id = o) <> array['giftcard:3500', 'cash:1500']
+  if (select array_agg(method || ':' || amount_ore order by created_at, method desc) from t.payments where sale_id = o) <> array['giftcard:3500', 'cash:1500']
     then raise exception 'payments wrong'; end if;
   -- Empty now.
   o := t.order('g_coke');
@@ -266,7 +266,7 @@ begin
 end $$;
 reset role;
 do $$ begin
-  if exists (select 1 from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
+  if exists (select 1 from t.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
     then raise exception 'hash mismatch'; end if;
   if (select count(*) from public.audit_log where action = 'gift_card_used') < 5 then raise exception 'uses not logged'; end if;
   if (select private.gift_card_balance(card_id) from public.gift_card_moves where kind = 'cancel' limit 1) <> 1500 then raise exception 'ledger balance wrong'; end if;
@@ -290,7 +290,7 @@ create function t.refund(p_sale uuid, p_lines jsonb, p_method text default 'cash
   select public.create_refund(t.gtok(), p_sale, p_lines, 'Customer changed mind', p_method, t.v('g_mgr')::uuid, '252525') $$;
 create function t.back(p_refund uuid) returns text[] language sql stable as $$
   select array_agg(p.method || ':' || coalesce(gc.code_last4, '-') || ':' || p.amount_ore order by p.method <> 'giftcard', p.amount_ore desc)
-  from public.payments p left join public.gift_cards gc on gc.id::text = p.external_ref and p.method = 'giftcard'
+  from t.payments p left join public.gift_cards gc on gc.id::text = p.external_ref and p.method = 'giftcard'
   where p.sale_id = p_refund $$;
 create function t.bal(p_code text) returns int language sql stable as $$
   select (public.check_gift_card(t.gtok(), p_code)->>'balance_ore')::int $$;
@@ -310,7 +310,7 @@ begin
   if t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(b) || ':5000', 'giftcard:' || t.last4(a) || ':3000', 'cash:-:2000']
     then raise exception 'full refund went back wrong: %', t.back((r->>'refund_id')::uuid); end if;
   if t.bal(a) is distinct from 3000 or t.bal(b) is distinct from 5000 then raise exception 'cards not refilled'; end if;
-  if (select vat_ore from public.sales where id = (r->>'refund_id')::uuid) <> 2000 then raise exception 'refund moms wrong'; end if;
+  if (select vat_ore from t.sales where id = (r->>'refund_id')::uuid) <> 2000 then raise exception 'refund moms wrong'; end if;
 
   -- Same order, refunded in two goes: 60 kr → B 50, A 10; then 40 kr → A 20, cash 20.
   a := t.sell_card(3000); b := t.sell_card(5000);
@@ -341,7 +341,7 @@ begin
   r := t.refund((select sold_sale_id from public.gift_cards where id = bc), '[{"line_no":1,"qty":1}]');
   rf := (r->>'refund_id')::uuid;
   if t.back(rf) <> array['cash:-:20000'] then raise exception 'card refund wrong: %', t.back(rf); end if;
-  if (select vat_ore from public.sales where id = rf) <> 0 then raise exception 'gift card refund has moms'; end if;
+  if (select vat_ore from t.sales where id = rf) <> 0 then raise exception 'gift card refund has moms'; end if;
   if public.check_gift_card(tok, b)->>'reason' <> 'off' then raise exception 'refunded card still usable'; end if;
   if (select sum(amount_ore) from public.gift_card_moves where card_id = bc) <> 0 or (select active from public.gift_cards where id = bc) then raise exception 'card not voided'; end if;
   if not exists (select 1 from public.gift_card_moves where card_id = bc and kind = 'void' and amount_ore = -20000 and sale_id = rf) then raise exception 'no void move'; end if;
@@ -358,7 +358,7 @@ begin
   r := public.create_sale(tok, 'takeaway', jsonb_build_array(t.food('g_burger'), t.card(10000)));
   perform public.pay_cash(tok, (r->>'sale_id')::uuid, 16500);
   r := t.refund((r->>'sale_id')::uuid, '[{"line_no":1,"qty":1},{"line_no":2,"qty":1}]');
-  if (select total_ore || '/' || vat_ore from public.sales where id = (r->>'refund_id')::uuid) <> '16500/1300' then raise exception 'mixed refund wrong'; end if;
+  if (select total_ore || '/' || vat_ore from t.sales where id = (r->>'refund_id')::uuid) <> '16500/1300' then raise exception 'mixed refund wrong'; end if;
 end $$;
 
 -- Reports keep gift cards apart: sales are food only, the gift card block adds up.
@@ -367,16 +367,16 @@ declare x jsonb; rep jsonb; s uuid := '95000000-0000-0000-0000-000000000095';
   food_sales int; food_refunds int; sold int; sold_n int; ref_n int; ref_amt int; redeemed int; returned int;
 begin
   x := public.x_report(t.v('g_mtok')); rep := x->'report';
-  select coalesce(sum(s2.total_ore - coalesce((select sum(l.line_total_ore) from public.sale_lines l where l.sale_id = s2.id and l.line_type = 'giftcard'), 0)), 0)
-    into food_sales from public.sales s2 where s2.store_id = s and s2.status = 'paid' and s2.kind = 'sale';
-  select coalesce(sum(s2.total_ore - coalesce((select sum(l.line_total_ore) from public.sale_lines l where l.sale_id = s2.id and l.line_type = 'giftcard'), 0)), 0)
-    into food_refunds from public.sales s2 where s2.store_id = s and s2.status = 'paid' and s2.kind = 'refund';
-  select count(*), coalesce(sum(l.line_total_ore), 0) into sold_n, sold from public.sale_lines l join public.sales s2 on s2.id = l.sale_id
+  select coalesce(sum(s2.total_ore - coalesce((select sum(l.line_total_ore) from t.sale_lines l where l.sale_id = s2.id and l.line_type = 'giftcard'), 0)), 0)
+    into food_sales from t.sales s2 where s2.store_id = s and s2.status = 'paid' and s2.kind = 'sale';
+  select coalesce(sum(s2.total_ore - coalesce((select sum(l.line_total_ore) from t.sale_lines l where l.sale_id = s2.id and l.line_type = 'giftcard'), 0)), 0)
+    into food_refunds from t.sales s2 where s2.store_id = s and s2.status = 'paid' and s2.kind = 'refund';
+  select count(*), coalesce(sum(l.line_total_ore), 0) into sold_n, sold from t.sale_lines l join t.sales s2 on s2.id = l.sale_id
     where s2.store_id = s and s2.status = 'paid' and s2.kind = 'sale' and l.line_type = 'giftcard';
-  select count(*), coalesce(sum(l.line_total_ore), 0) into ref_n, ref_amt from public.sale_lines l join public.sales s2 on s2.id = l.sale_id
+  select count(*), coalesce(sum(l.line_total_ore), 0) into ref_n, ref_amt from t.sale_lines l join t.sales s2 on s2.id = l.sale_id
     where s2.store_id = s and s2.status = 'paid' and s2.kind = 'refund' and l.line_type = 'giftcard';
   select coalesce(sum(p.amount_ore) filter (where s2.kind = 'sale'), 0), coalesce(sum(p.amount_ore) filter (where s2.kind = 'refund'), 0)
-    into redeemed, returned from public.payments p join public.sales s2 on s2.id = p.sale_id
+    into redeemed, returned from t.payments p join t.sales s2 on s2.id = p.sale_id
     where s2.store_id = s and s2.status = 'paid' and p.method = 'giftcard';
   if (rep #>> '{sales,total_ore}')::int <> food_sales then raise exception 'sales not food only: % vs %', rep -> 'sales', food_sales; end if;
   if (rep #>> '{refunds,total_ore}')::int <> food_refunds then raise exception 'refunds not food only'; end if;
@@ -393,7 +393,7 @@ begin
 end $$;
 reset role;
 do $$ begin
-  if exists (select 1 from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
+  if exists (select 1 from t.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
     then raise exception 'hash mismatch after refunds'; end if;
 end $$;
 

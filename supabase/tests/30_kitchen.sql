@@ -34,7 +34,7 @@ begin
   -- Tables still can't be written directly.
   perform t.expect_error(format('update public.kitchen_tickets set status = %L where sale_id = %L', 'new', sale), 'permission denied');
   -- The sale itself is untouched and still frozen.
-  if (select status from public.sales where id = sale) <> 'paid' then raise exception 'sale must stay paid'; end if;
+  if (select status from t.sales where id = sale) <> 'paid' then raise exception 'sale must stay paid'; end if;
 end $$;
 reset role;
 

@@ -50,7 +50,7 @@ begin
   r := public.create_sale(tok, 'eat_in', jsonb_build_array(jsonb_build_object('item_id', t.v('h_coke'))));
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
   insert into t.vars values ('h_a', a), ('h_g', g), ('h_b', b), ('h_c', c);
-  if (select status from public.sales where id = b) <> 'paid' then raise exception 'B not paid'; end if;
+  if (select status from t.sales where id = b) <> 'paid' then raise exception 'B not paid'; end if;
 end $$;
 reset role;
 -- A happened yesterday (the business day is not part of the sale's seal).
@@ -68,7 +68,7 @@ end $$;
 
 -- The till: a cashier sees today only, a manager any day; the till account can't read food cost.
 do $$
-declare s uuid := '99000000-0000-0000-0000-000000000001'; d date := (select business_day from public.sales where id = t.v('h_b')::uuid); j jsonb;
+declare s uuid := '99000000-0000-0000-0000-000000000001'; d date := (select business_day from t.sales where id = t.v('h_b')::uuid); j jsonb;
 begin
   insert into t.vars values ('h_day', d);
   j := public.till_orders(t.v('h_tok'), d);
@@ -81,7 +81,7 @@ begin
   if jsonb_array_length(public.till_orders(t.v('h_mtok'), d - 1)) <> 1 then raise exception 'manager yesterday'; end if;
   perform t.expect_error(format('select public.till_orders(%L, %L)', 'nope', d), 'expired');
   perform t.expect_error('select cost_ore from public.sale_lines limit 1', 'permission denied');
-  perform line_no, name, discount_ore from public.sale_lines limit 1;
+  perform line_no, name, discount_ore from t.sale_lines limit 1;
   perform t.expect_error(format('select public.order_history(%L, %L, %L, %L, 0)', s, d, d, '{}'), 'not allowed');
   perform t.expect_error(format('select public.order_costs(%L, %L)', s, t.v('h_b')), 'not allowed');
 end $$;
@@ -103,7 +103,7 @@ begin
   if (h #>> '{totals,profit_ore}')::int <> 10800 - 1920 then raise exception 'profit %', h->'totals'; end if;
   if (h #>> '{totals,missing_lines}')::int <> 2 then raise exception 'missing %', h->'totals'; end if;
   rf := (select x from jsonb_array_elements(h->'rows') x where x->>'kind' = 'refund');
-  if (rf->>'original_order_no')::int <> (select order_no from public.sales where id = t.v('h_a')::uuid)
+  if (rf->>'original_order_no')::int <> (select order_no from t.sales where id = t.v('h_a')::uuid)
      or (rf->>'original_business_day')::date <> d - 1 or (rf->>'business_day')::date <> d
      or (rf->>'total_ore')::int <> -8500 or (rf->>'cost_ore')::int <> -1920 or (rf->>'profit_ore')::int <> -4880
      or rf->>'staff_name' <> 'Cash99' then raise exception 'refund row %', rf; end if;
@@ -121,7 +121,7 @@ begin
   if jsonb_array_length(public.order_history(s, d - 1, d, '{"method":"card"}', 0)->'rows') <> 0 then raise exception 'card filter'; end if;
   if jsonb_array_length(public.order_history(s, d - 1, d, '{"kind":"refund"}', 0)->'rows') <> 1 then raise exception 'kind filter'; end if;
   if public.order_history(s, d - 1, d, '{"dine":"takeaway"}', 0) #>> '{rows,0,id}' <> t.v('h_c') then raise exception 'dine filter'; end if;
-  if public.order_history(s, d - 1, d, jsonb_build_object('order_no', (select order_no from public.sales where id = t.v('h_c')::uuid)), 0)
+  if public.order_history(s, d - 1, d, jsonb_build_object('order_no', (select order_no from t.sales where id = t.v('h_c')::uuid)), 0)
      #>> '{totals,orders}' <> '1' then raise exception 'order no filter'; end if;
   if jsonb_array_length(public.order_history(s, d - 1, d, jsonb_build_object('staff_id', t.v('h_mgr')), 0)->'rows') <> 0 then raise exception 'staff filter'; end if;
   if jsonb_array_length(public.order_history(s, d, d, '{}', 0)->'rows') <> 4 then raise exception 'one day'; end if;

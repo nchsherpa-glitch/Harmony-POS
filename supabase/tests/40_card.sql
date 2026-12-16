@@ -95,8 +95,8 @@ begin
     '{"id":"x","transaction_code":"TEENSK4W2K","status":"SUCCESSFUL","amount":65.0,"currency":"DKK"}');
   c := public.card_check(tok, att);
   if c->>'status' <> 'successful' or c->>'transaction_code' <> 'TEENSK4W2K' then raise exception 'check: %', c; end if;
-  if (select status from public.sales where id = sale) <> 'paid' then raise exception 'sale should be paid'; end if;
-  if not exists (select 1 from public.payments where sale_id = sale and method = 'card' and amount_ore = 6500 and external_ref = 'TEENSK4W2K') then
+  if (select status from t.sales where id = sale) <> 'paid' then raise exception 'sale should be paid'; end if;
+  if not exists (select 1 from t.payments where sale_id = sale and method = 'card' and amount_ore = 6500 and external_ref = 'TEENSK4W2K') then
     raise exception 'card payment with SumUp reference expected'; end if;
   if not exists (select 1 from public.kitchen_tickets where sale_id = sale) then raise exception 'kitchen ticket expected'; end if;
   n := t.calls();
@@ -111,7 +111,7 @@ begin
   perform t.sumup_says('GET', '%ctid-0002', 200, '{"transaction_code":"TXWRONG","status":"SUCCESSFUL","amount":6.5,"currency":"DKK"}');
   c := public.card_check(tok, att);
   if c->>'status' <> 'failed' or not (c->>'mismatch')::boolean then raise exception 'mismatch: %', c; end if;
-  if (select status from public.sales where id = sale) <> 'pending' then raise exception 'wrong amount must not pay the order'; end if;
+  if (select status from t.sales where id = sale) <> 'pending' then raise exception 'wrong amount must not pay the order'; end if;
   insert into t.vars values ('mismatch_sale', sale);
 
   -- 3. Then declined on a new try, then paid in cash.
@@ -120,7 +120,7 @@ begin
   perform t.sumup_says('GET', '%ctid-0003', 200, '{"transaction_code":"TXDECL","status":"FAILED","amount":65.0,"currency":"DKK"}');
   if public.card_check(tok, att)->>'status' <> 'failed' then raise exception 'declined = failed'; end if;
   perform public.pay_cash(tok, sale, 10000);
-  if (select status from public.sales where id = sale) <> 'paid' then raise exception 'cash after a declined card should work'; end if;
+  if (select status from t.sales where id = sale) <> 'paid' then raise exception 'cash after a declined card should work'; end if;
 
   -- 4. Reader offline: nothing waits, the till is told.
   r := public.create_sale(tok, 'takeaway', jsonb_build_array(jsonb_build_object('item_id', burger)));
@@ -211,7 +211,7 @@ do $$ declare bad int; begin
   perform t.expect_error('delete from public.card_attempts', 'can never be deleted');
   perform t.expect_error('update public.card_attempts set status = ''pending'' where status = ''successful''', 'can never be changed');
   perform t.expect_error('truncate public.card_attempts', 'can never be changed');
-  select count(*) into bad from public.sales s where s.hash is not null
+  select count(*) into bad from t.sales s where s.hash is not null
     and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash);
   if bad <> 0 then raise exception 'hash chain broken'; end if;
   if not exists (select 1 from public.audit_log where action = 'card_amount_mismatch') then raise exception 'mismatch must be logged'; end if;

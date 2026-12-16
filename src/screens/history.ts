@@ -114,11 +114,12 @@ export async function historyScreen(api: Api, m: Membership) {
         : '<p class="muted">No orders match.</p>'}`
   }
 
+  const via = { storeId: m.store_id }  // back office: no till sign-in
   async function detail(id: string) {
     box.innerHTML = '<div class="card"><p class="hint">Loading…</p></div>'
     try {
-      const [sale, costs, refunds] = await Promise.all([api.getSale(id), api.orderCosts(m.store_id, id), api.getRefunds({ original: id })])
-      const original = sale.refers_to ? await api.getSale(sale.refers_to) : null
+      const [sale, costs, refunds] = await Promise.all([api.getSale(id, via), api.orderCosts(m.store_id, id), api.getRefunds({ original: id }, via)])
+      const original = sale.refers_to ? await api.getSale(sale.refers_to, via) : null
       const nameOf = (sid: string) => staff.find((s) => s.id === sid)?.display_name ?? ''
       const tops = sale.lines.filter((l) => l.line_type !== 'remove')
       box.innerHTML = `

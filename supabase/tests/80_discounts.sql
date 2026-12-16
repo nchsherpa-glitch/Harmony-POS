@@ -112,7 +112,7 @@ reset role;
 
 -- ===== Task 2: orders with discounts =====
 create function t.lines_disc(p_sale uuid) returns int[] language sql stable as $$
-  select array_agg(discount_ore order by line_no) from public.sale_lines where sale_id = p_sale and parent_line_no is null $$;
+  select array_agg(discount_ore order by line_no) from t.sale_lines where sale_id = p_sale and parent_line_no is null $$;
 grant execute on function t.lines_disc(uuid) to authenticated;
 set role authenticated; set test.uid = '00000000-0000-0000-0000-0000000000b8';
 do $$
@@ -129,10 +129,10 @@ begin
   sid := (r->>'sale_id')::uuid;
   if (r->>'total_ore')::int <> 14400 or (r->>'vat_ore')::int <> 2880 or (r->>'discount_ore')::int <> 2600 then raise exception 'totals wrong: %', r; end if;
   if t.lines_disc(sid) <> array[1400, 1200] then raise exception 'line shares wrong: %', t.lines_disc(sid); end if;
-  if (select array_agg(amount_ore order by n) from public.sale_discounts where sale_id = sid) <> array[1600, 1000] then raise exception 'discount rows wrong'; end if;
-  if (select line_no from public.sale_discounts where sale_id = sid and n = 2) <> 3 then raise exception 'item discount must point at the fries line'; end if;
-  if (select name || '/' || source || '/' || coalesce(approved_by::text, '-') from public.sale_discounts where sale_id = sid and n = 2) <> 'Cold food/preset/-' then raise exception 'item row wrong'; end if;
-  if (select total_ore from public.sales where id = sid) <> 14400 then raise exception 'sale total not discounted'; end if;
+  if (select array_agg(amount_ore order by n) from t.sale_discounts where sale_id = sid) <> array[1600, 1000] then raise exception 'discount rows wrong'; end if;
+  if (select line_no from t.sale_discounts where sale_id = sid and n = 2) <> 3 then raise exception 'item discount must point at the fries line'; end if;
+  if (select name || '/' || source || '/' || coalesce(approved_by::text, '-') from t.sale_discounts where sale_id = sid and n = 2) <> 'Cold food/preset/-' then raise exception 'item row wrong'; end if;
+  if (select total_ore from t.sales where id = sid) <> 14400 then raise exception 'sale total not discounted'; end if;
   insert into t.vars values ('d_sale1', sid);
 
   -- Staff can't make up a discount: only ones a manager set up in the back office.
@@ -176,7 +176,7 @@ begin
     'that voucher is already on this order');
   r := public.create_sale(tok, 'eat_in', jsonb_build_array(burger1), jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_v20_code'))));
   if (r->>'total_ore')::int <> 5200 then raise exception 'percent voucher wrong: %', r; end if;
-  if (select ref_id::text || name from public.sale_discounts where sale_id = (r->>'sale_id')::uuid) <> t.v('d_v20') || 'Party 20%' then raise exception 'voucher row wrong'; end if;
+  if (select ref_id::text || name from t.sale_discounts where sale_id = (r->>'sale_id')::uuid) <> t.v('d_v20') || 'Party 20%' then raise exception 'voucher row wrong'; end if;
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
   perform t.expect_error(format('select public.create_sale(%L, %L, %L, %L)', tok, 'eat_in', jsonb_build_array(burger1),
     jsonb_build_array(jsonb_build_object('source','voucher','code',t.v('d_vold_code')))), 'that voucher has expired');
@@ -209,22 +209,22 @@ begin
   if to_regprocedure('public.approve_discount(text,uuid,text,text,int,text)') is not null then raise exception 'approve_discount still there'; end if;
   if to_regclass('private.discount_approvals') is not null then raise exception 'discount_approvals still there'; end if;
   -- Every finished sale (old ones too) still matches its hash.
-  select count(*) into bad from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash);
+  select count(*) into bad from t.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash);
   if bad > 0 then raise exception '% sales no longer match their hash', bad; end if;
   -- The hash covers the discounts: changing one changes it.
   begin
     alter table public.sale_discounts disable trigger sale_discounts_frozen;
     update public.sale_discounts set amount_ore = amount_ore - 1 where sale_id = t.v('d_sale1')::uuid and n = 1;
-    select private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash) into h from public.sales s where s.id = t.v('d_sale1')::uuid;
-    if h = (select hash from public.sales where id = t.v('d_sale1')::uuid) then raise exception 'hash ignores discounts'; end if;
+    select private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash) into h from t.sales s where s.id = t.v('d_sale1')::uuid;
+    if h = (select hash from t.sales where id = t.v('d_sale1')::uuid) then raise exception 'hash ignores discounts'; end if;
     raise exception 'undo';
   exception when others then if sqlerrm <> 'undo' then raise; end if;
   end;
   begin
     alter table public.sale_lines disable trigger sale_lines_frozen;
     update public.sale_lines set discount_ore = discount_ore - 1 where sale_id = t.v('d_sale1')::uuid and line_no = 1;
-    select private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash) into h from public.sales s where s.id = t.v('d_sale1')::uuid;
-    if h = (select hash from public.sales where id = t.v('d_sale1')::uuid) then raise exception 'hash ignores line discounts'; end if;
+    select private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash) into h from t.sales s where s.id = t.v('d_sale1')::uuid;
+    if h = (select hash from t.sales where id = t.v('d_sale1')::uuid) then raise exception 'hash ignores line discounts'; end if;
     raise exception 'undo';
   exception when others then if sqlerrm <> 'undo' then raise; end if;
   end;
@@ -245,9 +245,9 @@ begin
   r := public.create_refund(tok, sid, '[{"line_no":1,"qty":1}]', 'Dropped it', 'cash', t.v('d_mgr')::uuid, '282828');
   rid := (r->>'refund_id')::uuid;
   if (r->>'total_ore')::int <> 5850 then raise exception 'first refund wrong %', r; end if;
-  if (select discount_ore from public.sale_lines where sale_id = rid and line_no = 1) <> 650 then raise exception 'refund line discount wrong'; end if;
-  if (select vat_ore from public.sales where id = rid) <> 1170 then raise exception 'refund moms wrong'; end if;
-  if (select (lines->0->>'discount_ore')::int from public.refunds where sale_id = rid) <> 650 then raise exception 'refunds.lines lacks discount'; end if;
+  if (select discount_ore from t.sale_lines where sale_id = rid and line_no = 1) <> 650 then raise exception 'refund line discount wrong'; end if;
+  if (select vat_ore from t.sales where id = rid) <> 1170 then raise exception 'refund moms wrong'; end if;
+  if (select (lines->0->>'discount_ore')::int from t.refunds where sale_id = rid) <> 650 then raise exception 'refunds.lines lacks discount'; end if;
   -- Refund the other 2: the rest of the discount, so the two refunds add up to exactly what was paid.
   r := public.create_refund(tok, sid, '[{"line_no":1,"qty":2}]', 'Cold', 'cash', t.v('d_mgr')::uuid, '282828');
   if (r->>'total_ore')::int <> 11700 then raise exception 'second refund wrong %', r; end if;
@@ -270,7 +270,7 @@ end $$;
 reset role;
 -- Refunds of sales without discounts are unchanged (50_refunds covers them); this one has no discount at all.
 do $$ begin
-  if exists (select 1 from public.sale_lines l join public.sales s on s.id = l.sale_id where s.kind = 'refund' and l.parent_line_no is not null and l.discount_ore <> 0)
+  if exists (select 1 from t.sale_lines l join t.sales s on s.id = l.sale_id where s.kind = 'refund' and l.parent_line_no is not null and l.discount_ore <> 0)
     then raise exception 'only top-level lines carry discounts'; end if;
 end $$;
 -- Uneven split: 3 cokes on one line (75 kr), 10 kr off; refunded one at a time they give back 21,67 + 21,66 + 21,67 = 65 kr.

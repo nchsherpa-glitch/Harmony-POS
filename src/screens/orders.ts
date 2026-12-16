@@ -20,6 +20,7 @@ const time = (iso: string | null) =>
 /** Today's (or any day's) orders; open one to see or print its receipt, or to refund it (manager PIN needed). */
 export async function ordersScreen(api: Api, m: Membership, who: StaffSession, nav: OrdersNav) {
   const token = who.token!
+  const via = { storeId: m.store_id, token }
   let staff: Staff[] = []
   let settings: StoreSettings
   let day = ''
@@ -100,12 +101,12 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
     mount('<div class="card narrow"><p class="hint">Loading…</p></div>')
     let sale: SaleRecord, refunds: RefundInfo[], original: SaleRecord | null = null
     try {
-      sale = await api.getSale(id)
+      sale = await api.getSale(id, via)
       if (sale.kind === 'refund') {
-        refunds = await api.getRefunds({ refund: id })
-        original = sale.refers_to ? await api.getSale(sale.refers_to) : null
+        refunds = await api.getRefunds({ refund: id }, via)
+        original = sale.refers_to ? await api.getSale(sale.refers_to, via) : null
       } else {
-        refunds = await api.getRefunds({ original: id })
+        refunds = await api.getRefunds({ original: id }, via)
       }
     } catch (e) { return problem(e) }
     const items = sale.kind === 'sale' ? refundableLines(sale.lines, refunds) : []
@@ -138,7 +139,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   async function refundForm(sale: SaleRecord, refunds: RefundInfo[]) {
     // Gift cards that paid for this order, oldest first, with what earlier refunds already put back on each.
     let returned = new Map<string, number>()
-    try { returned = await api.giftReturned(refunds.map((r) => r.sale_id)) } catch { /* the server still works it out */ }
+    try { returned = await api.giftReturned(sale.id, via) } catch { /* the server still works it out */ }
     const cards: GiftPaid[] = sale.payments.filter((p) => p.method === 'giftcard' && p.external_ref)
       .map((p) => ({ card_id: p.external_ref!, last4: p.last4 ?? '????', paid_ore: p.amount_ore, returned_ore: returned.get(p.external_ref!) ?? 0 }))
     const usedCard = (lineNo: number) => !!sale.sold_cards?.find((c) => c.sold_line_no === lineNo)?.used

@@ -95,7 +95,7 @@ export async function receiptScreen(api: Api, m: Membership, saleId: string, sta
                                     token?: string) {
   mount('<div class="card narrow"><p class="hint">Loading receipt…</p></div>')
   try {
-    const sale = await api.getSale(saleId)
+    const sale = await api.getSale(saleId, { storeId: m.store_id, token })
     const printed = token && sale.sold_cards?.length ? await printableCards(api, token, saleId) : []
     const cash = sale.payments.find((p) => p.method === 'cash')
     const root = mount(`

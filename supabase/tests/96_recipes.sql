@@ -50,15 +50,15 @@ begin
   sid := (r->>'sale_id')::uuid;
   if (r->>'total_ore')::int <> 17000 then raise exception 'total wrong: %', r; end if;
   if (select array_agg(line_no || ':' || line_type || ':' || name || ':' || qty || ':' || line_total_ore || ':' || coalesce(parent_line_no::text, '-') order by line_no)
-      from public.sale_lines where sale_id = sid)
+      from t.sale_lines where sale_id = sid)
      <> array['1:item:Buff Burger:2:17000:-', '2:remove:Onion:2:0:1', '3:remove:Pickles:2:0:1']
-    then raise exception 'lines wrong: %', (select array_agg(line_type || ':' || name order by line_no) from public.sale_lines where sale_id = sid); end if;
+    then raise exception 'lines wrong: %', (select array_agg(line_type || ':' || name order by line_no) from t.sale_lines where sale_id = sid); end if;
   insert into t.vars values ('r_sale', sid);
 
   -- With an extra: the extra first, then what is left out.
   r := public.create_sale(tok, 'takeaway', jsonb_build_array(jsonb_build_object('item_id', t.v('r_burger'), 'qty', 1,
     'extras', jsonb_build_array(t.v('r_cheese')), 'remove', jsonb_build_array('Onion'))));
-  if (select array_agg(line_type || ':' || name order by line_no) from public.sale_lines where sale_id = (r->>'sale_id')::uuid)
+  if (select array_agg(line_type || ':' || name order by line_no) from t.sale_lines where sale_id = (r->>'sale_id')::uuid)
      <> array['item:Buff Burger', 'extra:Cheese', 'remove:Onion'] then raise exception 'extra + remove order wrong'; end if;
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
 
@@ -78,13 +78,13 @@ begin
 
   -- A recipe written with commas: the recipe's spelling is kept.
   r := public.create_sale(tok, 'takeaway', jsonb_build_array(jsonb_build_object('item_id', t.v('r_fries'), 'remove', jsonb_build_array('salt'))));
-  if (select name from public.sale_lines where sale_id = (r->>'sale_id')::uuid and line_type = 'remove') <> 'Salt' then raise exception 'comma recipe wrong'; end if;
+  if (select name from t.sale_lines where sale_id = (r->>'sale_id')::uuid and line_type = 'remove') <> 'Salt' then raise exception 'comma recipe wrong'; end if;
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
 
   -- In a meal deal the leave-out sits under the chosen burger.
   r := public.create_sale(tok, 'takeaway', jsonb_build_array(jsonb_build_object('item_id', t.v('r_meal'),
     'choices', jsonb_build_array(jsonb_build_object('slot_id', t.v('r_slot'), 'item_id', t.v('r_burger'), 'remove', jsonb_build_array('Cheddar'))))));
-  if (select array_agg(line_no || ':' || line_type || ':' || name || ':' || coalesce(parent_line_no::text, '-') order by line_no) from public.sale_lines where sale_id = (r->>'sale_id')::uuid)
+  if (select array_agg(line_no || ':' || line_type || ':' || name || ':' || coalesce(parent_line_no::text, '-') order by line_no) from t.sale_lines where sale_id = (r->>'sale_id')::uuid)
      <> array['1:meal:Buff Meal:-', '2:choice:Buff Burger:1', '3:remove:Cheddar:2'] then raise exception 'meal leave-out wrong'; end if;
   perform public.cancel_sale(tok, (r->>'sale_id')::uuid);
 
@@ -93,7 +93,7 @@ begin
   rf := public.create_refund(tok, sid, '[{"line_no":1,"qty":1}]'::jsonb, 'Customer changed mind', 'cash', t.v('r_mgr')::uuid, '262626');
   rid := (rf->>'refund_id')::uuid;
   if (rf->>'total_ore')::int <> 8500 then raise exception 'refund total wrong: %', rf; end if;
-  if (select array_agg(line_type || ':' || name || ':' || qty || ':' || coalesce(parent_line_no::text, '-') order by line_no) from public.sale_lines where sale_id = rid)
+  if (select array_agg(line_type || ':' || name || ':' || qty || ':' || coalesce(parent_line_no::text, '-') order by line_no) from t.sale_lines where sale_id = rid)
      <> array['item:Buff Burger:1:-', 'remove:Onion:1:1', 'remove:Pickles:1:1'] then raise exception 'refund lines wrong'; end if;
 end $$;
 reset role;

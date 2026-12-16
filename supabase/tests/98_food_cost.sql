@@ -42,7 +42,7 @@ end $$;
 reset role;
 
 create function t.costs(p_sale uuid) returns text[] language sql security definer as $$
-  select array_agg(line_type || ':' || coalesce(cost_ore::text, 'null') order by line_no) from public.sale_lines where sale_id = p_sale $$;
+  select array_agg(line_type || ':' || coalesce(cost_ore::text, 'null') order by line_no) from t.sale_lines where sale_id = p_sale $$;
 grant execute on function t.costs(uuid) to authenticated;
 
 set role authenticated; set test.uid = '00000000-0000-0000-0000-000000000982';
@@ -89,7 +89,7 @@ do $$
 declare s uuid := '98000000-0000-0000-0000-000000000001'; d date; rep jsonb;
 begin
   perform t.unlock(s, 'manager');
-  d := (select business_day from public.sales where id = t.v('f_sale')::uuid);
+  d := (select business_day from t.sales where id = t.v('f_sale')::uuid);
   rep := public.cost_report(s, d, d);
   if (rep->>'net_ex_vat_ore')::int <> 6800 or (rep->>'cost_ore')::int <> 2140 or (rep->>'gross_profit_ore')::int <> 4660
      or (rep->>'missing_lines')::int <> 0 then raise exception 'report %', rep; end if;
