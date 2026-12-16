@@ -382,3 +382,32 @@ body:has(.sell) .chip.on { background: var(--lime); color: var(--ink); border-co
   body:has(.sell) { height: auto; overflow: auto; }
   body:has(.sell) .sell { grid-template-columns: 1fr; height: auto; }
 }
+
+/* ===== Customer screen (second monitor) ===== */
+body.cust { background: var(--ink); color: var(--snow); height: 100vh; overflow: hidden; }
+body.cust .bar { display: none; }
+body.cust main { max-width: none; margin: 0; padding: 0; height: 100vh; }
+.cust-full { height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 40px; }
+.cust-welcome, .cust-thanks { background: var(--cobalt); }
+.cust-shop { font-size: 56px; font-weight: 800; letter-spacing: .5px; }
+.cust-shop.small { font-size: 26px; opacity: .85; margin-top: 30px; }
+.cust-big { font-size: 64px; font-weight: 800; color: var(--lime); }
+.cust-footer { font-size: 26px; opacity: .9; max-width: 900px; }
+.cust-head { font-size: 26px; font-weight: 800; color: #c9d6ee; }
+.cust-order { height: 100vh; display: flex; flex-direction: column; padding: 28px 40px; gap: 16px; }
+.cust-lines { flex: 1; min-height: 0; overflow: auto; background: #13264a; border-radius: 16px; padding: 8px 24px; }
+.cust-line { padding: 14px 0; border-bottom: 1px solid #22396a; }
+.cust-line:last-child { border-bottom: none; }
+.cust-line-main { display: flex; justify-content: space-between; gap: 20px; font-size: 32px; font-weight: 700; }
+.cust-detail { font-size: 22px; color: #9fb2d4; margin-top: 2px; }
+.cust-disc { display: flex; justify-content: space-between; gap: 20px; font-size: 26px; color: var(--lime); font-weight: 700; margin-top: 6px; }
+.cust-total { background: var(--lime); color: var(--ink); border-radius: 16px; padding: 16px 28px; }
+.cust-total-row { display: flex; justify-content: space-between; font-size: 64px; font-weight: 800; }
+.cust-vat { text-align: right; font-size: 22px; font-weight: 600; }
+.cust-label { font-size: 34px; font-weight: 700; color: #c9d6ee; }
+.cust-thanks .cust-label { color: var(--snow); }
+.cust-amount { font-size: 96px; font-weight: 800; color: var(--lime); line-height: 1; }
+.cust-gifts { width: min(800px, 100%); background: #13264a; border-radius: 16px; padding: 8px 24px 14px; }
+.cust-note { font-size: 32px; font-weight: 700; margin-top: 10px; }
+.cust-cash { display: flex; gap: 30px; font-size: 34px; font-weight: 700; }
+.cust-hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 16px; color: #c9d6ee; opacity: .85; }

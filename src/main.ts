@@ -7,6 +7,7 @@ import { codeScreen } from './screens/pin'
 import { backOffice } from './screens/backoffice'
 import { sellScreen } from './screens/sell'
 import { kitchenScreen } from './screens/kitchen'
+import { customerScreen } from './screens/customer'
 
 let api: Api
 let membership: Membership | null = null
@@ -61,6 +62,8 @@ export function goToPin(notice = '') {
 }
 
 async function start() {
+  // The customer screen (opened by the till) needs no sign-in and never talks to the database.
+  if (new URLSearchParams(location.search).get('customer') === '1') { customerScreen(); return }
   try {
     api = createApi()
   } catch (e) {
