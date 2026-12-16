@@ -1,6 +1,8 @@
 import type { Api, Category, ExtraDraft, ExtrasGroup, ItemDraft, Membership, Menu, MenuItem } from '../api'
 import { formatKr, krInput, parseKr } from '../money'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
+import { type Ingredient, type RecipeLine, costLine } from '../cost'
+import { recipeEditor } from './ingredients'
 
 const mount = (html: string) => mountApp(html, 'office')
 const byId = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id)
@@ -8,10 +10,16 @@ const byId = <T extends { id: string }>(list: T[], id: string) => list.find((x) 
 export async function menuScreen(api: Api, m: Membership) {
   let menu: Menu
   let currentCat: string | null = null
+  let ings: Ingredient[] = []
+  let recipes: { items: Record<string, RecipeLine[]>; modifiers: Record<string, RecipeLine[]> } = { items: {}, modifiers: {} }
+  let rate = 25
 
   async function reload(notice = '') {
     try {
-      menu = await api.getMenu(m.store_id)
+      let settings
+      ;[menu, ings, recipes, settings] = await Promise.all([api.getMenu(m.store_id), api.listIngredients(m.store_id),
+        api.listRecipes(m.store_id), api.getSettings(m.store_id)])
+      rate = settings.tax_rate
     } catch (e) {
       mount('<div class="card"><h1>Problem</h1><div class="msg error"></div></div>')
       showMessage(document.querySelector('#office .msg'), (e as Error).message)
@@ -152,6 +160,7 @@ export async function menuScreen(api: Api, m: Membership) {
         <label>Extras</label>
         <div id="rows"></div>
         <button class="link" type="button" id="add-row">+ Add an extra</button>
+        <div id="x-recipe" class="recipe-panel hidden"></div>
         <label class="check"><input type="checkbox" id="g-active" ${g?.active === false ? '' : 'checked'} /> Group switched on</label>
         <button class="primary" type="submit">Save</button>
         <button class="link" type="button" id="cancel">Cancel</button>
@@ -172,10 +181,38 @@ export async function menuScreen(api: Api, m: Membership) {
           <input class="x-name" maxlength="40" placeholder="e.g. Cheese" value="${esc(r.name)}" aria-label="Extra ${i + 1} name" />
           <input class="x-price" inputmode="decimal" placeholder="0" value="${esc((r as any).priceText ?? krInput(r.price_ore))}" aria-label="Extra ${i + 1} price in kr" />
           <label class="check mini"><input type="checkbox" class="x-active" ${r.active ? 'checked' : ''} /> On</label>
-          ${r.id ? '' : `<button class="link" type="button" data-remove="${i}">Remove</button>`}
+          ${r.id ? `<button class="link" type="button" data-x-ing="${i}">Ingredients${recipes.modifiers[r.id]?.length ? ` (${recipes.modifiers[r.id].length})` : ''}</button>`
+            : `<button class="link" type="button" data-remove="${i}">Remove</button>`}
         </div>`).join('')
       rowsEl.querySelectorAll<HTMLButtonElement>('[data-remove]').forEach((b) =>
         b.addEventListener('click', () => { readRows(); rows.splice(Number(b.dataset.remove), 1); drawRows() }))
+      rowsEl.querySelectorAll<HTMLButtonElement>('[data-x-ing]').forEach((b) =>
+        b.addEventListener('click', () => { readRows(); extraRecipe(rows[Number(b.dataset.xIng)]) }))
+    }
+    // What goes on the burger when this extra is picked (saved straight away, apart from the group's Save).
+    const panel = form.querySelector<HTMLElement>('#x-recipe')!
+    const extraRecipe = (x: ExtraDraft) => {
+      panel.classList.remove('hidden')
+      panel.innerHTML = `
+        <h3>${esc(x.name)}: ingredients</h3>
+        <p class="hint">What goes on when this extra is picked. Its cost is added to each sale.</p>
+        <div class="x-editor"></div>
+        <p class="cost-line" id="cost-line"></p>
+        <div class="row-btns"><button class="secondary small" type="button" id="x-recipe-save">Save ingredients</button>
+          <button class="link" type="button" id="x-recipe-close">Close</button></div>
+        <div class="msg hidden" role="alert"></div>`
+      const show = () => { panel.querySelector('#cost-line')!.textContent = ed.count() ? costLine(x.price_ore, rate, ed.cost()) : '' }
+      const ed = recipeEditor(panel.querySelector<HTMLElement>('.x-editor')!, recipes.modifiers[x.id!] ?? [], ings, show)
+      show()
+      panel.querySelector('#x-recipe-close')!.addEventListener('click', () => panel.classList.add('hidden'))
+      const save = panel.querySelector<HTMLButtonElement>('#x-recipe-save')!
+      save.addEventListener('click', () => busy(save, panel.querySelector('.msg'), async () => {
+        const lines = ed.read()
+        await api.setModifierRecipe(m.store_id, x.id!, lines)
+        recipes.modifiers[x.id!] = lines
+        showMessage(panel.querySelector('.msg'), `Saved the ingredients of ${x.name}.`, 'ok')
+      }))
+      panel.scrollIntoView({ block: 'nearest' })
     }
     drawRows()
     form.querySelector('#add-row')!.addEventListener('click', () => {
@@ -233,8 +270,13 @@ export async function menuScreen(api: Api, m: Membership) {
         <label for="i-sort">Position (lower comes first)</label>
         <input id="i-sort" inputmode="numeric" value="${item?.sort ?? menu.items.filter((i) => i.category_id === currentCat).length + 1}" />
         ${!isMeal ? `
-        <label for="i-ingredients">Recipe (one ingredient per line, shown to guests and the kitchen)</label>
-        <textarea id="i-ingredients" maxlength="300" rows="5" placeholder="Smashed buff patty&#10;Cheddar&#10;Pickles&#10;Onion&#10;Buff sauce">${esc(item?.ingredients ?? '')}</textarea>
+        <label>Recipe with amounts (for food cost; the names are shown to guests and the kitchen)</label>
+        <div id="recipe" class="recipe-box"></div>
+        <p class="cost-line" id="cost-line"></p>
+        <div id="free-recipe">
+          <label for="i-ingredients">Recipe (one ingredient per line, shown to guests and the kitchen)</label>
+          <textarea id="i-ingredients" maxlength="300" rows="5" placeholder="Smashed buff patty&#10;Cheddar&#10;Pickles&#10;Onion&#10;Buff sauce">${esc(item?.ingredients ?? '')}</textarea>
+        </div>
         <label>Extras offered with this item</label>
         ${menu.groups.length ? menu.groups.map((g) => `
           <label class="check"><input type="checkbox" class="i-group" value="${esc(g.id)}" ${linked.has(g.id) ? 'checked' : ''} /> ${esc(g.name)}</label>`).join('')
@@ -250,6 +292,16 @@ export async function menuScreen(api: Api, m: Membership) {
       </form>`)
     const form = root.querySelector<HTMLFormElement>('#item-form')!
     const stepsEl = form.querySelector('#steps')
+    const recipeEl = form.querySelector<HTMLElement>('#recipe')
+    const showCost = () => {
+      if (!recipeEl) return
+      const price = parseKr(val(form, '#i-price'))
+      form.querySelector('#cost-line')!.textContent = editor!.count() && price !== null ? costLine(price, rate, editor!.cost()) : ''
+      form.querySelector('#free-recipe')!.classList.toggle('hidden', editor!.count() > 0)
+    }
+    const editor = recipeEl ? recipeEditor(recipeEl, item ? recipes.items[item.id] ?? [] : [], ings, showCost) : null
+    form.querySelector('#i-price')!.addEventListener('input', showCost)
+    showCost()
 
     const readSteps = () => {
       stepsEl?.querySelectorAll<HTMLElement>('.step').forEach((el, i) => {
@@ -307,13 +359,14 @@ export async function menuScreen(api: Api, m: Membership) {
           }
         })
         if (isMeal && !slots.length) throw new Error('A meal deal needs at least one step.')
+        const recipe = editor ? editor.read() : undefined
         const catId = (form.querySelector('#i-cat') as HTMLSelectElement).value
         await api.saveItem(m.store_id, {
           id: item?.id ?? null, category_id: catId, name, kind, price_ore: price,
           active: checked(form, '#i-active'), sort: Number(val(form, '#i-sort')) || 0,
           group_ids: [...form.querySelectorAll<HTMLInputElement>('.i-group:checked')].map((c) => c.value),
           slots,
-          ...(isMeal ? {} : { ingredients: val(form, '#i-ingredients') }),
+          ...(isMeal ? {} : { ingredients: val(form, '#i-ingredients'), recipe }),
         })
         currentCat = catId
         await reload(`Saved ${name.trim()}.`)

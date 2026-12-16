@@ -2,6 +2,7 @@ import type { Api, Membership, Staff, StoreSettings, ZListRow } from '../api'
 import { formatKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
 import { reportHtml, zView } from './zreport'
+import { foodCostSection } from './foodcost'
 
 const when = (iso: string) =>
   new Intl.DateTimeFormat('da-DK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Copenhagen' }).format(new Date(iso))
@@ -20,6 +21,7 @@ export async function reportsScreen(api: Api, m: Membership) {
 
   function list() {
     box.innerHTML = `
+      <div class="card" id="food-cost"></div>
       <div class="card">
         <h1>Z reports</h1>
         <p class="hint">A Z report is made with "End of day" on the selling screen. Saved reports can never be changed.</p>
@@ -31,6 +33,7 @@ export async function reportsScreen(api: Api, m: Membership) {
           </button>`).join('')}</div>` : '<p class="muted">No Z reports yet.</p>'}
       </div>`
     box.querySelectorAll<HTMLButtonElement>('[data-z]').forEach((b) => b.addEventListener('click', () => open(b.dataset.z!)))
+    foodCostSection(api, m, box.querySelector<HTMLElement>('#food-cost')!)
   }
 
   async function open(id: string) {
