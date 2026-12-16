@@ -1,3 +1,4 @@
+import { recipeList } from '../recipe'
 import { menuSections } from '../menuSections'
 import { buildView, thanksView, welcomeView, type PayState } from '../display'
 import { openCustomerWindow, tillLink } from '../displayLink'
@@ -108,6 +109,21 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     const stamp = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`
     const root = mount(`
       <div class="sell">
+        <section class="menu-panel">
+          <div class="cat-tabs">
+            ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
+          </div>
+          ${visibleCats.length ? '' : '<p class="hint">The menu is empty. A manager can add items in the Back office → Menu.</p>'}
+          ${menuSections(menu.items, visibleCats).map((sec) => `<section class="menu-sec" id="sec-${esc(sec.cat_id)}" data-sec="${esc(sec.cat_id)}">
+            <h3>${esc(sec.name)}</h3>
+            <div class="item-grid">
+              ${sec.items.map((i) => `<button class="item-btn shade-${sec.shade} ${i.active ? '' : 'soldout'}" data-item="${esc(i.id)}" ${i.active ? '' : 'disabled'}>
+                  <span class="item-name">${esc(i.name)}</span>
+                  <span class="item-price">${i.active ? formatKr(i.price_ore) : 'Sold out'}</span>
+                </button>`).join('')}
+            </div>
+          </section>`).join('')}
+        </section>
         <aside class="order-panel sell-basket">
           <div class="who"><b>${esc(who.member_name)}</b> · ${stamp}</div>
           <div class="seg">
@@ -158,21 +174,6 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
             <button class="tl" id="custscreen">Customer screen</button>
           </div>
         </aside>
-        <section class="menu-panel">
-          <div class="cat-tabs">
-            ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
-          </div>
-          ${visibleCats.length ? '' : '<p class="hint">The menu is empty. A manager can add items in the Back office → Menu.</p>'}
-          ${menuSections(menu.items, visibleCats).map((sec) => `<section class="menu-sec" id="sec-${esc(sec.cat_id)}" data-sec="${esc(sec.cat_id)}">
-            <h3>${esc(sec.name)}</h3>
-            <div class="item-grid">
-              ${sec.items.map((i) => `<button class="item-btn shade-${sec.shade} ${i.active ? '' : 'soldout'}" data-item="${esc(i.id)}" ${i.active ? '' : 'disabled'}>
-                  <span class="item-name">${esc(i.name)}</span>
-                  <span class="item-price">${i.active ? formatKr(i.price_ore) : 'Sold out'}</span>
-                </button>`).join('')}
-            </div>
-          </section>`).join('')}
-        </section>
       </div>`)
 
     // The menu scrolls on its own; the tab of the section at the top lights up, and keeps its place between redraws.
@@ -241,8 +242,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   }
 
   function add(line: Omit<BasketLine, 'key' | 'qty'>) {
-    // Same item with the same choices just bumps the quantity (each gift card is its own line).
-    const same = !line.giftcard && basket.find((b) => !b.giftcard && JSON.stringify([b.item_id, b.extras, b.choices]) === JSON.stringify([line.item_id, line.extras, line.choices]))
+    // Same item with the same extras, leave-outs and choices just bumps the quantity (each gift card is its own line).
+    const same = !line.giftcard && basket.find((b) => !b.giftcard && JSON.stringify([b.item_id, b.extras, b.remove, b.choices]) === JSON.stringify([line.item_id, line.extras, line.remove, line.choices]))
     if (same && same.qty < 99) same.qty++
     else basket.push({ ...line, key: String(nextKey++), qty: 1 })
     closeModal()
@@ -253,8 +254,27 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   function pickItem(item: MenuItem) {
     if (item.kind === 'meal') return mealWizard(item)
     const groups = groupsFor(item.id)
-    if (!groups.length) return add({ item_id: item.id, extras: [], remove: [], choices: [] })
-    extrasModal(item, (extras) => add({ item_id: item.id, extras, remove: [], choices: [] }))
+    if (!groups.length && !recipeOf(item.id).length) return add({ item_id: item.id, extras: [], remove: [], choices: [] })
+    extrasModal(item, (extras, remove) => add({ item_id: item.id, extras, remove, choices: [] }))
+  }
+
+  const recipeOf = (itemId: string) => recipeList(menu.items.find((i) => i.id === itemId)?.ingredients)
+
+  /** Renders "No <ingredient>" chips for an item's recipe into `el` (nothing when it has no recipe); returns a getter for
+   *  the ingredients left out, in recipe order. */
+  function leaveOutChips(el: Element, itemId: string, chosen: string[] = []) {
+    const recipe = recipeOf(itemId), picked = new Set(chosen)
+    const draw = () => {
+      el.innerHTML = recipe.length ? `<div class="leave-out"><h3>Leave out</h3><div class="chips">${recipe.map((r) =>
+        `<button type="button" class="chip rm ${picked.has(r) ? 'on' : ''}" data-rm="${esc(r)}">No ${esc(r)}</button>`).join('')}</div></div>` : ''
+      el.querySelectorAll<HTMLButtonElement>('[data-rm]').forEach((b) => b.addEventListener('click', () => {
+        const r = b.dataset.rm!
+        if (picked.has(r)) picked.delete(r); else picked.add(r)
+        draw()
+      }))
+    }
+    draw()
+    return () => recipe.filter((r) => picked.has(r))
   }
 
   /** Renders tappable extras chips for an item into `el`; returns a getter for the chosen ids. */
@@ -285,14 +305,16 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     return () => menu.extras.filter((e) => picked.has(e.id)).map((e) => e.id)
   }
 
-  function extrasModal(item: MenuItem, done: (extras: string[]) => void) {
+  function extrasModal(item: MenuItem, done: (extras: string[], remove: string[]) => void) {
     const box = openModal(`
       <h2>${esc(item.name)}</h2>
       <div id="chips"></div>
+      <div id="rm"></div>
       <button class="primary" id="ok">Add to order</button>
       <button class="link" id="cancel" style="width:100%">Cancel</button>`)
     const get = extrasChips(box.querySelector('#chips')!, item.id)
-    box.querySelector('#ok')!.addEventListener('click', () => done(get()))
+    const getRm = leaveOutChips(box.querySelector('#rm')!, item.id)
+    box.querySelector('#ok')!.addEventListener('click', () => done(get(), getRm()))
     box.querySelector('#cancel')!.addEventListener('click', closeModal)
   }
 
@@ -301,6 +323,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     const picks: (BasketChoice | null)[] = slots.map(() => null)
     let step = 0
     let getExtras: (() => string[]) | null = null
+    let getRemove: (() => string[]) | null = null
+    const keep = () => { if (picks[step]) { if (getExtras) picks[step]!.extras = getExtras(); if (getRemove) picks[step]!.remove = getRemove() } }
 
     const show = () => {
       const slot = slots[step]
@@ -319,23 +343,26 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           }).join('')}
         </div>
         <div id="chips"></div>
+        <div id="rm"></div>
         <div class="row" style="margin-top:16px">
           <button class="link" id="back">${step === 0 ? 'Cancel' : '← Back'}</button>
           <button class="primary" id="next" style="margin-top:0" ${pick ? '' : 'disabled'}>${step === slots.length - 1 ? 'Add to order' : 'Next'}</button>
         </div>`)
       getExtras = pick ? extrasChips(box.querySelector('#chips')!, pick.item_id, pick.extras) : null
+      getRemove = pick ? leaveOutChips(box.querySelector('#rm')!, pick.item_id, pick.remove) : null
       box.querySelectorAll<HTMLButtonElement>('[data-opt]').forEach((b) => b.addEventListener('click', () => {
-        picks[step] = { slot_id: slot.id, item_id: b.dataset.opt!, extras: picks[step]?.item_id === b.dataset.opt ? picks[step]!.extras : [], remove: [] }
+        const same = picks[step]?.item_id === b.dataset.opt
+        picks[step] = { slot_id: slot.id, item_id: b.dataset.opt!, extras: same ? picks[step]!.extras : [], remove: same ? picks[step]!.remove : [] }
         show()
       }))
       box.querySelector('#back')!.addEventListener('click', () => {
         if (step === 0) return closeModal()
-        if (getExtras && picks[step]) picks[step]!.extras = getExtras()
+        keep()
         step--; show()
       })
       box.querySelector('#next')!.addEventListener('click', () => {
         if (!picks[step]) return
-        if (getExtras) picks[step]!.extras = getExtras()
+        keep()
         if (step < slots.length - 1) { step++; show(); return }
         add({ item_id: meal.id, extras: [], remove: [], choices: picks as BasketChoice[] })
       })
