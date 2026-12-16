@@ -1,7 +1,8 @@
 import { SessionExpired, type Api, type Membership, type OrderRow, type RefundInfo, type SaleRecord, type Staff, type StaffSession, type StoreSettings } from '../api'
 import { pinResultMessage } from '../logic'
 import { formatKr } from '../money'
-import { businessDay, refundableLines, refundTotal } from '../refund'
+import { businessDay, refundableLines, refundTotal, refundGoesBack, type GiftPaid, type GoesBack } from '../refund'
+import { giftCardLabel } from '../giftcard'
 import { esc, mount, showMessage } from '../ui'
 import { receiptHtml } from './receipt'
 
@@ -126,8 +127,17 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   }
 
   // ---------------- Refund ----------------
-  function refundForm(sale: SaleRecord, refunds: RefundInfo[]) {
-    const items = refundableLines(sale.lines, refunds).filter((i) => i.left > 0)
+  const backLabel = (b: GoesBack) => 'card_id' in b ? `${giftCardLabel(b.last4)} ${formatKr(b.amount_ore)}`
+    : `${b.method === 'cash' ? 'Cash' : 'Card'} ${formatKr(b.amount_ore)}`
+  async function refundForm(sale: SaleRecord, refunds: RefundInfo[]) {
+    // Gift cards that paid for this order, oldest first, with what earlier refunds already put back on each.
+    let returned = new Map<string, number>()
+    try { returned = await api.giftReturned(refunds.map((r) => r.sale_id)) } catch { /* the server still works it out */ }
+    const cards: GiftPaid[] = sale.payments.filter((p) => p.method === 'giftcard' && p.external_ref)
+      .map((p) => ({ card_id: p.external_ref!, last4: p.last4 ?? '????', paid_ore: p.amount_ore, returned_ore: returned.get(p.external_ref!) ?? 0 }))
+    const usedCard = (lineNo: number) => !!sale.sold_cards?.find((c) => c.sold_line_no === lineNo)?.used
+    const items = refundableLines(sale.lines, refunds).filter((i) => i.left > 0 && !(i.giftcard && usedCard(i.line_no)))
+    const usedLines = refundableLines(sale.lines, refunds).filter((i) => i.left > 0 && i.giftcard && usedCard(i.line_no))
     const pick = new Map<number, number>()
     const paidByCard = sale.payments.some((p) => p.method === 'card')
     let method: 'cash' | 'card' = paidByCard ? 'card' : 'cash'
@@ -146,6 +156,10 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
               </div>
               <div class="qty"><button data-dec="${i.line_no}" aria-label="One less">−</button><span id="q${i.line_no}">0</span><button data-inc="${i.line_no}" aria-label="One more">+</button></div>
             </div>`).join('')}
+          ${usedLines.map((i) => `
+            <div class="bline greyed">
+              <div class="bline-main"><div><b>${esc(i.title)}</b> <span class="muted">(${formatKr(i.unit_ore)}) — already used, can't be refunded</span></div></div>
+            </div>`).join('')}
         </div>
         <button class="link" id="all">Refund everything that is left</button>
         <label>Reason</label>
@@ -157,6 +171,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
           <button type="button" data-method="card" class="${method === 'card' ? 'on' : ''}" ${paidByCard ? '' : 'disabled title="This order was not paid by card"'}>Back to card</button>
         </div>
         <div class="total-row big"><span>To refund</span><span id="rtotal">${formatKr(0)}</span></div>
+        <div class="muted" id="rback"></div>
         <h2>Manager approval</h2>
         ${approvers.length ? `
           <label for="mgr">Manager or owner</label>
@@ -174,6 +189,10 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
       for (const i of items) root.querySelector(`#q${i.line_no}`)!.textContent = String(pick.get(i.line_no) ?? 0)
       const total = refundTotal(items, pick)
       root.querySelector('#rtotal')!.textContent = formatKr(total)
+      // Where the money goes (same rule as the server; its answer is what counts).
+      const giftOre = items.filter((i) => i.giftcard).reduce((a, i) => a + i.unit_ore * Math.min(pick.get(i.line_no) ?? 0, i.left), 0)
+      root.querySelector('#rback')!.textContent = total && (cards.length || giftOre)
+        ? 'Goes back to: ' + refundGoesBack(total, giftOre, cards, method).map(backLabel).join(' · ') : ''
       go.disabled = ![...pick.values()].some((q) => q > 0) || !approvers.length
       go.textContent = total ? `Refund ${formatKr(total)}` : 'Refund'
     }
@@ -192,6 +211,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
     root.querySelectorAll<HTMLButtonElement>('[data-method]').forEach((b) => b.addEventListener('click', () => {
       method = b.dataset.method as 'cash' | 'card'
       root.querySelectorAll('[data-method]').forEach((x) => x.classList.toggle('on', x === b))
+      update()
     }))
     root.querySelector('#cancel')!.addEventListener('click', () => detail(sale.id))
     go.addEventListener('click', async () => {
@@ -209,7 +229,11 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
           showMessage(msg, r.reason === 'not_manager' ? 'Only an active manager or owner can approve refunds.'
             : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
         } else {
-          return detail(r.refund_id, `Refund #${r.order_no} done: ${method === 'cash' ? 'give back' : 'sent back to the card:'} ${formatKr(r.total_ore)}${method === 'cash' ? ' in cash' : ''}`)
+          const back = r.back ?? [{ method, amount_ore: r.total_ore }]
+          const rest = back.find((b): b is { method: 'cash' | 'card'; amount_ore: number } => 'method' in b)
+          const onCards = back.filter((b) => 'card_id' in b).map(backLabel)
+          const restText = rest && rest.amount_ore ? (rest.method === 'cash' ? `give back ${formatKr(rest.amount_ore)} in cash` : `sent back to the card: ${formatKr(rest.amount_ore)}`) : ''
+          return detail(r.refund_id, `Refund #${r.order_no} done: ${[...onCards.map((t) => `put back on ${t}`), restText].filter(Boolean).join(' · ')}`)
         }
       } catch (e) {
         if (e instanceof SessionExpired) return nav.toPin(e.message)

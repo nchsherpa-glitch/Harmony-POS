@@ -31,3 +31,24 @@ describe('report discounts section', () => {
     expect(view({ ...report, discounts: { count: 0, amount_ore: 0, refunded_ore: 0, by_name: [], by_staff: [] } })).not.toMatch(/Discounts/)
   })
 })
+
+describe('report gift cards section', () => {
+  const withGifts: PeriodReport = { ...report,
+    methods: { ...report.methods, giftcard_in_ore: 8000, giftcard_out_ore: 3000 },
+    gift_cards: { sold_count: 2, sold_ore: 28000, refunded_count: 1, refunded_ore: 20000, redeemed_ore: 8000, returned_ore: 3000 } }
+  it('keeps gift cards apart from sales: sold, refunded, paid with them, put back', () => {
+    const t = view(withGifts)
+    expect(t).toMatch(/Gift cards \(no moms\)/)
+    expect(t).toMatch(/Sold \(2\) 280,00 kr\./)
+    expect(t).toMatch(/Refunded \(1\) -200,00 kr\./)
+    expect(t).toMatch(/Paid with gift cards 80,00 kr\./)
+    expect(t).toMatch(/Put back on gift cards -30,00 kr\./)
+    expect(t).toMatch(/Gift card in 80,00 kr\. Gift card out \(refunds\) -30,00 kr\./)
+    expect(t).toMatch(/Sales \(4\) 500,00 kr\./)
+  })
+  it('leaves it out on older reports and periods without gift cards', () => {
+    expect(view(report)).not.toMatch(/Gift card/)
+    expect(view({ ...report, gift_cards: { sold_count: 0, sold_ore: 0, refunded_count: 0, refunded_ore: 0, redeemed_ore: 0, returned_ore: 0 },
+      methods: { ...report.methods, giftcard_in_ore: 0, giftcard_out_ore: 0 } })).not.toMatch(/Gift card/)
+  })
+})

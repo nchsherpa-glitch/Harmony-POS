@@ -307,3 +307,8 @@ table.orders tr.faded { color: var(--muted); }
 .gc-qr { width: 150px; margin: 6px auto; }
 .gc-qr svg { width: 100%; height: auto; display: block; }
 .gc-code { font-family: ui-monospace, Menlo, monospace; font-size: 1.15em; letter-spacing: .06em; font-weight: 700; }
+.gift-info { margin-top: 16px; }
+.gift-moves { width: 100%; border-collapse: collapse; font-size: .92em; }
+.gift-moves td { padding: 5px 4px; border-bottom: 1px solid #e6ebf5; }
+.gift-moves td.num { text-align: right; white-space: nowrap; }
+.refund-lines .greyed { opacity: .55; }

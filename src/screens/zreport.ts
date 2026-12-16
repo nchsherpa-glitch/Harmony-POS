@@ -28,6 +28,10 @@ export function reportHtml(v: ReportView, storeName: string, settings: StoreSett
   const title = v.kind === 'Z' ? `Z-RAPPORT Z${v.z_no}` : 'X-RAPPORT (preview, not a closing)'
   const items = r.items
   const kindLabel = (t: string) => (t === 'choice' ? ' (in meal)' : t === 'extra' ? ' (extra)' : '')
+  // Gift cards: kept apart from the food sales above (no moms); shown only when there were any.
+  const g = r.gift_cards
+  const gin = m.giftcard_in_ore ?? 0, gout = m.giftcard_out_ore ?? 0
+  const anyGift = !!g && (g.sold_count + g.refunded_count + g.redeemed_ore + g.returned_ore > 0) || gin + gout > 0
   return `
     <div class="receipt report" id="receipt">
       <div class="r-center"><b class="r-store">${esc(storeName)}</b></div>
@@ -46,7 +50,11 @@ export function reportHtml(v: ReportView, storeName: string, settings: StoreSett
       <b>Payments</b>
       ${line('Cash in', m.cash_in_ore)}${line('Cash out (refunds)', minus(m.cash_out_ore))}
       ${line('Card in', m.card_in_ore)}${line('Card out (refunds)', minus(m.card_out_ore))}
+      ${anyGift ? `${line('Gift card in', gin)}${line('Gift card out (refunds)', minus(gout))}` : ''}
       ${line('Net cash', m.cash_in_ore - m.cash_out_ore)}${line('Net card', m.card_in_ore - m.card_out_ore)}
+      ${anyGift && g ? `<hr /><b>Gift cards (no moms)</b>
+        ${line(`Sold (${g.sold_count})`, g.sold_ore)}${line(`Refunded (${g.refunded_count})`, minus(g.refunded_ore))}
+        ${line('Paid with gift cards', g.redeemed_ore)}${line('Put back on gift cards', minus(g.returned_ore))}` : ''}
       <hr />
       ${line('Eat in', r.dine.eat_in_ore)}${line('Takeaway', r.dine.takeaway_ore)}
       ${line(`Cancelled orders (${r.cancelled.count})`, r.cancelled.total_ore)}

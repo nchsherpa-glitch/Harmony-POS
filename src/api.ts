@@ -108,7 +108,7 @@ export interface SaleRecord {
   total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
   lines: SaleLine[]; payments: Payment[]; discounts: SaleDiscount[]
   /** Gift cards sold in this order (only the last 4 letters; the code itself comes from giftCardCodesForSale). */
-  sold_cards?: { id: string; code_last4: string; sold_line_no: number; value_ore: number; valid_until: string }[]
+  sold_cards?: { id: string; code_last4: string; sold_line_no: number; value_ore: number; valid_until: string; used: boolean }[]
 }
 
 export interface CardStatus { key_set: boolean; merchant_set: boolean; reader_id: string | null; reader_name: string | null }
@@ -417,9 +417,11 @@ export function makeApi(db: SupabaseClient) {
       const lines = (l.data ?? []) as SaleLine[]
       let sold_cards: SaleRecord['sold_cards']
       if (lines.some((x) => x.line_type === 'giftcard') && sale.kind === 'sale') {
-        const g = await db.from('gift_cards').select('id, code_last4, sold_line_no, value_ore, valid_until').eq('sold_sale_id', saleId)
+        const g = await db.from('gift_cards').select('id, code_last4, sold_line_no, value_ore, valid_until, gift_card_moves(kind)').eq('sold_sale_id', saleId)
         if (g.error) throw plain(g.error)
-        sold_cards = (g.data ?? []) as NonNullable<SaleRecord['sold_cards']>
+        // used = someone has paid with it (then it can't be refunded).
+        sold_cards = ((g.data ?? []) as any[]).map(({ gift_card_moves, ...c }) =>
+          ({ ...c, used: ((gift_card_moves ?? []) as any[]).some((x) => x.kind === 'redeem') }))
       }
       return { ...sale, vat_rate: Number(sale.vat_rate), lines, payments, sold_cards,
         discounts: (d.data ?? []) as SaleDiscount[] }
@@ -503,6 +505,15 @@ export function makeApi(db: SupabaseClient) {
       const { data, error } = await ('original' in by ? q.eq('original_sale_id', by.original) : q.eq('sale_id', by.refund)).order('created_at')
       if (error) throw plain(error)
       return (data ?? []) as RefundInfo[]
+    },
+    /** What earlier refunds of an order already put back on each gift card (card id → øre). */
+    async giftReturned(refundIds: string[]): Promise<Map<string, number>> {
+      const out = new Map<string, number>()
+      if (!refundIds.length) return out
+      const { data, error } = await db.from('payments').select('external_ref, amount_ore').in('sale_id', refundIds).eq('method', 'giftcard')
+      if (error) throw plain(error)
+      for (const p of (data ?? []) as any[]) out.set(p.external_ref, (out.get(p.external_ref) ?? 0) + p.amount_ore)
+      return out
     },
     async createRefund(token: string, saleId: string, lines: { line_no: number; qty: number }[], reason: string,
                        method: 'cash' | 'card', managerId: string, managerPin: string): Promise<RefundResult> {
