@@ -8,8 +8,9 @@ import { reportsScreen } from './reports'
 import { discountsScreen } from './discounts'
 import { giftCardsScreen } from './giftcards'
 import { ingredientsScreen } from './ingredients'
+import { historyScreen } from './history'
 
-export type OfficeTab = 'staff' | 'menu' | 'ingredients' | 'discounts' | 'giftcards' | 'card' | 'settings' | 'reports'
+export type OfficeTab = 'staff' | 'menu' | 'ingredients' | 'discounts' | 'giftcards' | 'card' | 'settings' | 'reports' | 'history'
 
 /** Manager area: opened with a manager/owner code (or first-time setup when there is no staff yet). */
 export function backOffice(api: Api, m: Membership, who: StaffSession | null, back: () => void, tab: OfficeTab = 'staff') {
@@ -22,6 +23,7 @@ export function backOffice(api: Api, m: Membership, who: StaffSession | null, ba
       <button class="tab ${tab === 'giftcards' ? 'on' : ''}" data-tab="giftcards" ${who ? '' : 'disabled title="Add your first staff member first"'}>Gift cards</button>
       <button class="tab ${tab === 'card' ? 'on' : ''}" data-tab="card" ${who ? '' : 'disabled title="Add your first staff member first"'}>Card reader</button>
       <button class="tab ${tab === 'reports' ? 'on' : ''}" data-tab="reports" ${who ? '' : 'disabled title="Add your first staff member first"'}>Reports</button>
+      <button class="tab ${tab === 'history' ? 'on' : ''}" data-tab="history" ${who ? '' : 'disabled title="Add your first staff member first"'}>History</button>
       ${m.role === 'owner' && (who === null || who.member_role === 'owner') ? `<button class="tab ${tab === 'settings' ? 'on' : ''}" data-tab="settings">Settings</button>` : ''}
       <span class="grow"></span>
       <button class="link" id="back">Done — close back office</button>
@@ -36,6 +38,7 @@ export function backOffice(api: Api, m: Membership, who: StaffSession | null, ba
   else if (tab === 'giftcards') giftCardsScreen(api, m)
   else if (tab === 'card') cardReaderScreen(api, m)
   else if (tab === 'reports') reportsScreen(api, m)
+  else if (tab === 'history') historyScreen(api, m)
   else if (tab === 'settings') settingsScreen(api, m)
   else staffScreen(api, m, who)
 }

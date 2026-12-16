@@ -23,6 +23,8 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   let settings: StoreSettings
   let day = ''
   let search = ''
+  // Cashiers see today's orders only (the database checks this too).
+  const cashier = who.member_role === 'cashier'
 
   mount('<div class="card"><p class="hint">Loading orders…</p></div>')
   try {
@@ -57,7 +59,8 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
           <button class="link" id="back">← Back to selling</button>
         </div>
         <div class="row orders-filter">
-          <label>Day <input type="date" id="day" value="${esc(day)}" max="${esc(today())}" /></label>
+          ${cashier ? '<span class="muted" id="today-only">Today</span>'
+            : `<label>Day <input type="date" id="day" value="${esc(day)}" max="${esc(today())}" /></label>`}
           <label>Order no. <input id="find" inputmode="numeric" value="${esc(search)}" placeholder="e.g. 12" /></label>
         </div>
         <p class="muted">${paid.filter((r) => r.kind === 'sale').length} paid orders · sales ${formatKr(sum('sale'))}
@@ -72,14 +75,14 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
               <td>${r.kind === 'refund' ? `<span class="tag refund">Refund${byId.get(r.refers_to ?? '') ? ` of #${byId.get(r.refers_to!)!.order_no}` : ''}</span>`
                 : r.status === 'cancelled' ? '<span class="tag">Cancelled</span>' : r.status === 'pending' ? '<span class="tag">Not paid</span>'
                 : r.dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</td>
-              <td>${r.methods.map((x) => (x === 'card' ? 'Card' : 'Cash')).join(' + ')}</td>
+              <td>${r.methods.map((x) => (x === 'card' ? 'Card' : x === 'giftcard' ? 'Gift card' : 'Cash')).join(' + ')}</td>
               <td style="text-align:right">${r.kind === 'refund' ? '−' : ''}${formatKr(r.total_ore)}</td>
             </tr>`).join('') || `<tr><td colspan="5" class="hint">No orders${search ? ' with that number' : ' on this day'}.</td></tr>`}
           </tbody>
         </table>
       </div>`)
     root.querySelector('#back')!.addEventListener('click', nav.back)
-    root.querySelector<HTMLInputElement>('#day')!.addEventListener('change', (ev) => {
+    root.querySelector<HTMLInputElement>('#day')?.addEventListener('change', (ev) => {
       const v = (ev.target as HTMLInputElement).value
       if (v) { day = v; list() }
     })

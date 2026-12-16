@@ -443,3 +443,20 @@ body.cust main { max-width: none; margin: 0; padding: 0; height: 100vh; }
 .fc-totals b { font-size: 20px; font-variant-numeric: tabular-nums; }
 #food-cost table, #fc-items, #fc-days { margin-bottom: 12px; }
 .ing-table td:nth-child(n+2) { white-space: nowrap; }
+
+/* Back office → History */
+.h-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; align-items: end; }
+.h-filters label { margin: 0; font-weight: 600; }
+.h-filters input, .h-filters select { margin-top: 4px; }
+.h-buttons { display: flex; gap: 8px; }
+.h-buttons button { margin-top: 0; }
+.h-table { width: 100%; }
+.h-table tr[data-id] { cursor: pointer; }
+.h-table tr[data-id]:hover { background: #f3f6ff; }
+.h-table tr.refund td { color: var(--danger); }
+.h-table .num, #h-costs .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.h-sum { max-width: 260px; }
+#h-more { margin-top: 12px; }
+.h-detail-cols { display: grid; grid-template-columns: auto minmax(260px, 1fr); gap: 18px; align-items: start; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+@media (max-width: 900px) { .h-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .h-detail-cols { grid-template-columns: 1fr; } }
