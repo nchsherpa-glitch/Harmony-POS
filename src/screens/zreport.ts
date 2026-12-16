@@ -1,4 +1,5 @@
-import { SessionExpired, type Api, type Membership, type PeriodReport, type Staff, type StaffSession, type StoreSettings, type XReport, type ZReport } from '../api'
+import { SessionExpired, type Api, type Membership, type PeriodReport, type Role, type Staff, type StaffSession, type StoreSettings, type XReport, type ZReport } from '../api'
+import { approvers as approversOf } from '../perms'
 import { pinResultMessage } from '../logic'
 import { formatKr, parseKr } from '../money'
 import { cashDifference, nextOpening, shopLines, validateClose } from '../zreport'
@@ -108,6 +109,7 @@ export interface EndOfDayNav { back: () => void; toPin: (notice?: string) => voi
 export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession, nav: EndOfDayNav) {
   const token = who.token!
   let staff: Staff[] = []
+  let roles: Role[] = []
   let settings: StoreSettings
   let x: XReport
 
@@ -122,10 +124,11 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
   async function preview(notice = '') {
     mount('<div class="card"><p class="hint">Adding up…</p></div>')
     try {
-      ;[staff, settings, x] = await Promise.all([api.listStaff(m.store_id), api.getSettings(m.store_id), api.xReport(token)])
+      ;[staff, settings, x, roles] = await Promise.all([api.listStaff(m.store_id), api.getSettings(m.store_id), api.xReport(token), api.listRoles(m.store_id)])
     } catch (e) { return problem(e) }
     const first = x.last_z_no === null
-    const approvers = staff.filter((s) => s.active && (s.role === 'manager' || s.role === 'owner'))
+    const approvers = approversOf(staff, roles)
+    const roleName = (id: string) => roles.find((r) => r.id === id)?.name ?? ''
     const root = mount(`
       <div class="eod">
         <div class="top no-print">
@@ -154,11 +157,11 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
               <h2>Manager approval</h2>
               ${approvers.length ? `
                 <label for="mgr">Manager or owner</label>
-                <select id="mgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(a.role)})</option>`).join('')}</select>
+                <select id="mgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(roleName(a.role_id))})</option>`).join('')}</select>
                 <label for="mpin">Their code</label>
                 <input id="mpin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />
                 <button class="primary" id="close">Close day and print Z</button>` :
-                '<p class="msg error">There is no manager or owner on the staff list to approve the closing.</p>'}
+                '<p class="msg error">There is no one on the staff list whose role may approve the closing.</p>'}
               <p class="hint">After closing, the Z report can never be changed. New sales go on the next Z.</p>`}
             <div class="msg hidden" role="alert" id="cmsg"></div>
           </div>
@@ -202,7 +205,7 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
           manager_id: root.querySelector<HTMLSelectElement>('#mgr')!.value, manager_pin: pin, starting_ore: check.starting })
         if (!r.ok) {
           root.querySelector<HTMLInputElement>('#mpin')!.value = ''
-          showMessage(msg, r.reason === 'not_manager' ? 'Only an active manager or owner can approve the closing.'
+          showMessage(msg, r.reason === 'not_manager' ? 'Only someone whose role may approve can approve the closing.'
             : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
         } else {
           return showZ(r.z_id, `Day closed: Z${r.z_no} is saved.`)

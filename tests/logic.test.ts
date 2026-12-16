@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isValidPin, pinResultMessage, canManageStaff, staffPayload, isValidCode, codeResultMessage, backOfficeError } from '../src/logic'
+import { isValidPin, pinResultMessage, staffPayload, isValidCode, codeResultMessage, backOfficeError } from '../src/logic'
 
 describe('isValidPin', () => {
   it('accepts 4 to 6 digits', () => {
@@ -22,13 +22,6 @@ describe('pinResultMessage', () => {
   })
 })
 
-describe('canManageStaff', () => {
-  it('lets managers and owners in, not cashiers', () => {
-    expect(canManageStaff('manager')).toBe(true)
-    expect(canManageStaff('owner')).toBe(true)
-    expect(canManageStaff('cashier')).toBe(false)
-  })
-})
 
 describe('staffPayload', () => {
   it('sends a null PIN when left blank (keeps the old one)', () => {

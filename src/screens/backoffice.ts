@@ -1,5 +1,6 @@
 import type { Api, Membership, StaffSession } from '../api'
 import { mount } from '../ui'
+import { can, type PermKey } from '../perms'
 import { staffScreen } from './staff'
 import { menuScreen } from './menu'
 import { cardReaderScreen } from './cardReader'
@@ -13,18 +14,26 @@ import { historyScreen } from './history'
 export type OfficeTab = 'staff' | 'menu' | 'ingredients' | 'discounts' | 'giftcards' | 'card' | 'settings' | 'reports' | 'history'
 
 /** Manager area: opened with a manager/owner code (or first-time setup when there is no staff yet). */
+const TABS: { tab: Exclude<OfficeTab, 'settings'>; label: string; perm: PermKey }[] = [
+  { tab: 'staff', label: 'Staff', perm: 'bo_staff' },
+  { tab: 'menu', label: 'Menu', perm: 'bo_menu' },
+  { tab: 'ingredients', label: 'Ingredients', perm: 'bo_ingredients' },
+  { tab: 'discounts', label: 'Discounts', perm: 'bo_discounts' },
+  { tab: 'giftcards', label: 'Gift cards', perm: 'bo_giftcards' },
+  { tab: 'card', label: 'Card reader', perm: 'bo_card' },
+  { tab: 'reports', label: 'Reports', perm: 'bo_reports' },
+  { tab: 'history', label: 'History', perm: 'bo_history' },
+]
+
+/** Back office: each person sees only the tabs their role has ticked (first-time setup, with no staff yet, shows Staff). */
 export function backOffice(api: Api, m: Membership, who: StaffSession | null, back: () => void, tab: OfficeTab = 'staff') {
+  const isOwner = m.role === 'owner' && (who === null || who.member_role === 'owner')
+  const shown = TABS.filter((t) => who === null || can(who.member_perms, t.perm))
+  if (tab === 'settings' ? !isOwner : !shown.some((t) => t.tab === tab)) tab = shown[0]?.tab ?? (isOwner ? 'settings' : 'staff')
   const root = mount(`
     <div class="tabs">
-      <button class="tab ${tab === 'staff' ? 'on' : ''}" data-tab="staff">Staff</button>
-      <button class="tab ${tab === 'menu' ? 'on' : ''}" data-tab="menu" ${who ? '' : 'disabled title="Add your first staff member first"'}>Menu</button>
-      <button class="tab ${tab === 'ingredients' ? 'on' : ''}" data-tab="ingredients" ${who ? '' : 'disabled title="Add your first staff member first"'}>Ingredients</button>
-      <button class="tab ${tab === 'discounts' ? 'on' : ''}" data-tab="discounts" ${who ? '' : 'disabled title="Add your first staff member first"'}>Discounts</button>
-      <button class="tab ${tab === 'giftcards' ? 'on' : ''}" data-tab="giftcards" ${who ? '' : 'disabled title="Add your first staff member first"'}>Gift cards</button>
-      <button class="tab ${tab === 'card' ? 'on' : ''}" data-tab="card" ${who ? '' : 'disabled title="Add your first staff member first"'}>Card reader</button>
-      <button class="tab ${tab === 'reports' ? 'on' : ''}" data-tab="reports" ${who ? '' : 'disabled title="Add your first staff member first"'}>Reports</button>
-      <button class="tab ${tab === 'history' ? 'on' : ''}" data-tab="history" ${who ? '' : 'disabled title="Add your first staff member first"'}>History</button>
-      ${m.role === 'owner' && (who === null || who.member_role === 'owner') ? `<button class="tab ${tab === 'settings' ? 'on' : ''}" data-tab="settings">Settings</button>` : ''}
+      ${shown.map((t) => `<button class="tab ${tab === t.tab ? 'on' : ''}" data-tab="${t.tab}" ${who || t.tab === 'staff' ? '' : 'disabled title="Add your first staff member first"'}>${t.label}</button>`).join('')}
+      ${isOwner ? `<button class="tab ${tab === 'settings' ? 'on' : ''}" data-tab="settings">Settings</button>` : ''}
       <span class="grow"></span>
       <button class="link" id="back">Done — close back office</button>
     </div>

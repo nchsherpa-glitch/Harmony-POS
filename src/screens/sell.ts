@@ -1,3 +1,4 @@
+import { can } from '../perms'
 import { tileClass } from '../tileColour'
 import { recipeList } from '../recipe'
 import { menuSections } from '../menuSections'
@@ -170,7 +171,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           </div>
           ${cardReady() ? '' : '<div class="hint reader-hint">Card: no reader set up yet (Back office → Card reader)</div>'}
           <div class="till-links">
-            <button class="tl" id="orders">Orders &amp; refunds</button>
+            ${can(who.member_perms, 'orders_today') || can(who.member_perms, 'orders_past') ? '<button class="tl" id="orders">Orders &amp; refunds</button>' : ''}
             <button class="tl" id="eod">End of day</button>
             <button class="tl" id="switch">Switch user</button>
             ${basket.length ? '<button class="tl" id="clear">Clear order</button>' : ''}
@@ -191,7 +192,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     }
     panel.addEventListener('scroll', () => { menuScroll = panel.scrollTop; lightTab() })
 
-    root.querySelector('#orders')!.addEventListener('click', () => {
+    root.querySelector('#orders')?.addEventListener('click', () => {
       if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return
       welcome()
       ordersScreen(api, m, who, { back: () => sellScreen(api, m, who, nav), toPin: nav.toPin })

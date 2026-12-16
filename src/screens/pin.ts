@@ -1,5 +1,6 @@
 import type { Api, Membership, StaffSession } from '../api'
-import { canManageStaff, codeResultMessage, isValidCode, isValidPin, pinResultMessage } from '../logic'
+import { can, hasBackOffice, showsWelcome } from '../perms'
+import { codeResultMessage, isValidCode, isValidPin, pinResultMessage } from '../logic'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
 export interface PinNav {
@@ -189,7 +190,7 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
 
   /** Cashiers go straight to selling; managers and owners choose. */
   function route(r: StaffSession) {
-    if (!canManageStaff(r.member_role ?? '')) { nav.sell(r); return }
+    if (!showsWelcome(r.member_perms)) { nav.sell(r); return }
     const root = mount(`
       <div class="narrow">
         <div class="welcome">
@@ -198,14 +199,14 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
           <span class="role-tag">${esc(r.member_role)}</span>
         </div>
         <button class="primary" id="sell">Start selling</button>
-        <button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>
-        <button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office</button>
+        ${can(r.member_perms, 'kitchen') ? '<button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>' : ''}
+        ${hasBackOffice(r.member_perms) ? '<button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office</button>' : ''}
         ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}
         <button class="link" id="done" style="width:100%;margin-top:8px">Done — next person</button>
       </div>`)
-    root.querySelector('#manage')!.addEventListener('click', () => nav.manageStaff(r))
+    root.querySelector('#manage')?.addEventListener('click', () => nav.manageStaff(r))
     root.querySelector('#sell')!.addEventListener('click', () => nav.sell(r))
-    root.querySelector('#kitchen')!.addEventListener('click', () => nav.kitchen(r))
+    root.querySelector('#kitchen')?.addEventListener('click', () => nav.kitchen(r))
     root.querySelector('#done')!.addEventListener('click', async () => {
       if (r.token) await api.endStaffSession(r.token).catch(() => {})
       typeCode()

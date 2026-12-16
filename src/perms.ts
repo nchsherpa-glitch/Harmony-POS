@@ -1,4 +1,5 @@
 // What a role may do. Same keys and order as private.perm_keys() in the database.
+import type { Role } from './api'
 export type PermKey = 'orders_today' | 'orders_past' | 'refund_self' | 'approve' | 'kitchen' | 'bo_menu' | 'bo_ingredients'
   | 'bo_discounts' | 'bo_giftcards' | 'bo_card' | 'bo_reports' | 'bo_history' | 'bo_staff'
 
@@ -32,4 +33,10 @@ export function hasBackOffice(perms: Perms): boolean {
 /** After the PIN: the welcome screen (kitchen / back office) instead of going straight to selling. */
 export function showsWelcome(perms: Perms): boolean {
   return can(perms, 'kitchen') || hasBackOffice(perms)
+}
+
+/** Staff who may approve a refund or the close of day with their code: their role has the Approve tick, or is the Owner role. */
+export function approvers<S extends { active: boolean; role_id: string }>(staff: S[], roles: readonly Role[]): S[] {
+  const ok = new Set(roles.filter((r) => r.kind === 'owner' || r.perms.includes('approve')).map((r) => r.id))
+  return staff.filter((s) => s.active && ok.has(s.role_id))
 }

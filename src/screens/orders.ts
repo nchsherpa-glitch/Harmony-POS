@@ -1,4 +1,5 @@
-import { SessionExpired, type Api, type Membership, type OrderRow, type RefundInfo, type SaleRecord, type Staff, type StaffSession, type StoreSettings } from '../api'
+import { SessionExpired, type Api, type Membership, type OrderRow, type RefundInfo, type Role, type SaleRecord, type Staff, type StaffSession, type StoreSettings } from '../api'
+import { approvers as approversOf, can } from '../perms'
 import { pinResultMessage } from '../logic'
 import { formatKr } from '../money'
 import { businessDay, refundableLines, refundTotal, refundGoesBack, type GiftPaid, type GoesBack } from '../refund'
@@ -23,12 +24,14 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   let settings: StoreSettings
   let day = ''
   let search = ''
-  // Cashiers see today's orders only (the database checks this too).
-  const cashier = who.member_role === 'cashier'
+  // Without the "earlier days" tick, only today's orders (the database checks this too).
+  const cashier = !can(who.member_perms, 'orders_past')
+  const selfRefund = can(who.member_perms, 'refund_self')
+  let roles: Role[] = []
 
   mount('<div class="card"><p class="hint">Loading orders…</p></div>')
   try {
-    ;[staff, settings] = await Promise.all([api.listStaff(m.store_id), api.getSettings(m.store_id)])
+    ;[staff, settings, roles] = await Promise.all([api.listStaff(m.store_id), api.getSettings(m.store_id), api.listRoles(m.store_id)])
   } catch (e) {
     return problem(e)
   }
@@ -144,7 +147,8 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
     const pick = new Map<number, number>()
     const paidByCard = sale.payments.some((p) => p.method === 'card')
     let method: 'cash' | 'card' = paidByCard ? 'card' : 'cash'
-    const approvers = staff.filter((s) => s.active && (s.role === 'manager' || s.role === 'owner'))
+    const approvers = approversOf(staff, roles)
+    const roleName = (id: string) => roles.find((r) => r.id === id)?.name ?? ''
     const root = mount(`
       <div class="card narrow refund-form">
         <button class="link" id="cancel">← Back to order #${sale.order_no}</button>
@@ -175,13 +179,13 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
         </div>
         <div class="total-row big"><span>To refund</span><span id="rtotal">${formatKr(0)}</span></div>
         <div class="muted" id="rback"></div>
-        <h2>Manager approval</h2>
+        ${selfRefund ? '<p class="hint">You may give this refund yourself — no manager code needed.</p>' : `<h2>Manager approval</h2>
         ${approvers.length ? `
           <label for="mgr">Manager or owner</label>
-          <select id="mgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(a.role)})</option>`).join('')}</select>
+          <select id="mgr">${approvers.map((a) => `<option value="${esc(a.id)}" ${a.id === who.member_id ? 'selected' : ''}>${esc(a.display_name)} (${esc(roleName(a.role_id))})</option>`).join('')}</select>
           <label for="mpin">Their code</label>
           <input id="mpin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" />` :
-          '<p class="msg error">There is no manager or owner on the staff list to approve refunds.</p>'}
+          '<p class="msg error">There is no one on the staff list whose role may approve refunds.</p>'}`}
         <button class="primary" id="go" disabled>Refund</button>
         <div class="msg hidden" role="alert"></div>
       </div>`)
@@ -196,7 +200,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
       const giftOre = items.filter((i) => i.giftcard).reduce((a, i) => a + i.unit_ore * Math.min(pick.get(i.line_no) ?? 0, i.left), 0)
       root.querySelector('#rback')!.textContent = total && (cards.length || giftOre)
         ? 'Goes back to: ' + refundGoesBack(total, giftOre, cards, method).map(backLabel).join(' · ') : ''
-      go.disabled = ![...pick.values()].some((q) => q > 0) || !approvers.length
+      go.disabled = ![...pick.values()].some((q) => q > 0) || !(selfRefund || approvers.length)
       go.textContent = total ? `Refund ${formatKr(total)}` : 'Refund'
     }
     const bump = (no: number, by: number) => {
@@ -219,10 +223,10 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
     root.querySelector('#cancel')!.addEventListener('click', () => detail(sale.id))
     go.addEventListener('click', async () => {
       const reason = reasonEl.value.trim()
-      const pin = root.querySelector<HTMLInputElement>('#mpin')!.value
-      const mgr = root.querySelector<HTMLSelectElement>('#mgr')!.value
+      const pin = selfRefund ? null : root.querySelector<HTMLInputElement>('#mpin')!.value
+      const mgr = selfRefund ? null : root.querySelector<HTMLSelectElement>('#mgr')!.value
       if (reason.length < 3) return showMessage(msg, 'Choose or type a reason for the refund.')
-      if (!/^\d{4,6}$/.test(pin)) return showMessage(msg, 'Ask the manager to type their code.')
+      if (!selfRefund && !/^\d{4,6}$/.test(pin!)) return showMessage(msg, 'Ask the manager to type their code.')
       const lines = items.filter((i) => (pick.get(i.line_no) ?? 0) > 0).map((i) => ({ line_no: i.line_no, qty: pick.get(i.line_no)! }))
       go.disabled = true; const label = go.textContent; go.textContent = 'Please wait…'
       try {

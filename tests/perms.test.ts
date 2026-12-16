@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PERMS, can, hasBackOffice, showsWelcome } from '../src/perms'
+import { PERMS, can, hasBackOffice, showsWelcome, approvers } from '../src/perms'
 
 describe('permissions', () => {
   it('lists the 13 keys in the same order as the database', () => {
@@ -19,5 +19,17 @@ describe('permissions', () => {
     expect(showsWelcome(['kitchen'])).toBe(true)
     expect(showsWelcome(['orders_today', 'approve'])).toBe(false)
     expect(showsWelcome(undefined)).toBe(false)
+  })
+})
+
+describe('approvers', () => {
+  it('lists active staff whose role has the Approve tick, or is the Owner role', () => {
+    const roles = [
+      { id: 'ro', name: 'Owner', kind: 'owner' as const, perms: [], sort: 0 },
+      { id: 'rm', name: 'Manager', kind: 'custom' as const, perms: ['approve'], sort: 1 },
+      { id: 'rc', name: 'Cashier', kind: 'custom' as const, perms: ['orders_today'], sort: 2 },
+    ]
+    const s = (id: string, role_id: string, active = true) => ({ id, store_id: 's', display_name: id, role: 'cashier', role_id, active })
+    expect(approvers([s('a', 'ro'), s('b', 'rm'), s('c', 'rc'), s('d', 'rm', false)], roles).map((x) => x.id)).toEqual(['a', 'b'])
   })
 })

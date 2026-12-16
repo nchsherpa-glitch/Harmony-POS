@@ -14,10 +14,6 @@ export function pinResultMessage(reason: string): string {
   return 'Wrong PIN. Please try again.'
 }
 
-export function canManageStaff(staffRole: string): boolean {
-  return staffRole === 'manager' || staffRole === 'owner'
-}
-
 export interface StaffForm {
   id?: string
   name: string

@@ -621,7 +621,7 @@ export function makeApi(db: SupabaseClient) {
       return out
     },
     async createRefund(token: string, saleId: string, lines: { line_no: number; qty: number }[], reason: string,
-                       method: 'cash' | 'card', managerId: string, managerPin: string): Promise<RefundResult> {
+                       method: 'cash' | 'card', managerId: string | null, managerPin: string | null): Promise<RefundResult> {
       const { data, error } = await db.rpc('create_refund', {
         p_token: token, p_sale: saleId, p_lines: lines, p_reason: reason.trim(), p_method: method, p_manager: managerId, p_manager_pin: managerPin,
       })
