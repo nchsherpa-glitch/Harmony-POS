@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { kitchenRows, kitchenTally, newArrivals, waitLabel } from '../src/kitchen'
+import { amountLabel, isLate, kitchenRows, kitchenTally, newArrivals, waitLabel } from '../src/kitchen'
 
 describe('waitLabel', () => {
   const paid = '2026-12-15T12:00:00Z'
@@ -102,5 +102,31 @@ describe('kitchenTally', () => {
   })
   it('is empty on a quiet morning', () => {
     expect(kitchenTally(menu, [], [])).toEqual([])
+  })
+})
+
+describe('isLate', () => {
+  const paid = '2026-12-15T12:00:00Z'
+  const at = (m: number) => Date.parse(paid) + m * 60000
+  it('turns late once the prep target is reached', () => {
+    expect(isLate(paid, at(9.9), 10)).toBe(false)
+    expect(isLate(paid, at(10), 10)).toBe(true)
+    expect(isLate(paid, at(65), 10)).toBe(true)
+    expect(isLate(paid, at(-3), 10)).toBe(false) // clocks slightly apart
+  })
+})
+
+describe('amountLabel', () => {
+  it('writes amounts in easy units', () => {
+    expect(amountLabel(840, 'g')).toBe('840 g')
+    expect(amountLabel(1000, 'g')).toBe('1 kg')
+    expect(amountLabel(1350, 'g')).toBe('1.35 kg')
+    expect(amountLabel(1234.5, 'g')).toBe('1.23 kg')
+    expect(amountLabel(999.96, 'g')).toBe('1 kg')
+    expect(amountLabel(0.4, 'g')).toBe('0.4 g')
+    expect(amountLabel(840, 'ml')).toBe('840 ml')
+    expect(amountLabel(2500, 'ml')).toBe('2.5 l')
+    expect(amountLabel(42, 'pcs')).toBe('42 pcs')
+    expect(amountLabel(2.25, 'pcs')).toBe('2.3 pcs')
   })
 })

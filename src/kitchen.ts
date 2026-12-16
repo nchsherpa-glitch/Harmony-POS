@@ -65,3 +65,16 @@ export function kitchenTally(
     return { name: c.name, toMake: items.reduce((a, i) => a + i.toMake, 0), sold: items.reduce((a, i) => a + i.sold, 0), items }
   }).filter((g) => g.items.length > 0)
 }
+
+/** An order in New is late once the shop's prep target (minutes since it was paid) is reached. */
+export function isLate(paidIso: string, nowMs: number, targetMin: number): boolean {
+  return nowMs - Date.parse(paidIso) >= targetMin * 60000
+}
+
+/** "840 g", "1.35 kg", "2.5 l", "42 pcs": amounts used, in units a cook reads at a glance. */
+export function amountLabel(qty: number, unit: 'g' | 'ml' | 'pcs'): string {
+  const tenth = Math.round(qty * 10) / 10
+  if (unit === 'pcs') return `${tenth} pcs`
+  if (tenth < 1000) return `${tenth} ${unit}`
+  return `${Math.round(tenth / 10) / 100} ${unit === 'g' ? 'kg' : 'l'}`
+}

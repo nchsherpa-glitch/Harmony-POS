@@ -89,6 +89,23 @@ describe('kitchen api', () => {
     expect(calls).toEqual([['kitchen_orders', { p_token: 'tok', p_since: '2026-12-15T00:00:00Z' }]])
     expect(t).toEqual(rows)
   })
+  it('fills the prep target and ingredients used when an older database leaves them out', async () => {
+    const db: any = { rpc: () => Promise.resolve({ data: { business_day: '2026-12-16', items: [] }, error: null }) }
+    expect(await makeApi(db).kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [], target_min: 10, used: [] })
+  })
+  it('turns ingredient amounts into numbers', async () => {
+    const used = [{ ingredient_id: 'i', name: 'Bacon', unit: 'g', qty: '30.000' }]
+    const db: any = { rpc: () => Promise.resolve({ data: { business_day: 'd', items: [], target_min: 12, used }, error: null }) }
+    const r = await makeApi(db).kitchenToday('tok')
+    expect(r.target_min).toBe(12)
+    expect(r.used).toEqual([{ ingredient_id: 'i', name: 'Bacon', unit: 'g', qty: 30 }])
+  })
+  it('changes the prep target with the kitchen sign-in', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: 12, error: null }) } }
+    expect(await makeApi(db).setKitchenTarget('tok', 12)).toBe(12)
+    expect(calls).toEqual([['set_kitchen_target', { p_token: 'tok', p_minutes: 12 }]])
+  })
   it('sends the PIN ticket with status changes and maps an expired ticket', async () => {
     const calls: any[] = []
     const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data: null, error: { message: 'your PIN sign-in has expired; please enter your PIN again' } }) } }
@@ -277,7 +294,7 @@ describe('kitchen extras api', () => {
   })
   it("asks today's counts with the kitchen sign-in only", async () => {
     const { calls, api } = rec({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }] })
-    expect(await api.kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }] })
+    expect(await api.kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }], target_min: 10, used: [] })
     expect(calls).toEqual([['kitchen_today', { p_token: 'tok' }]])
   })
   it('reads ingredients with the menu and the item of each kitchen line', async () => {

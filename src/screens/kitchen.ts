@@ -28,7 +28,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
   const token = who.token!
   let tickets: KitchenTicket[] = []
   let menu: Menu | null = null, menuAt = 0
-  let today: KitchenToday = { business_day: '', items: [] }
+  let today: KitchenToday = { business_day: '', items: [], target_min: 10, used: [] }
   let ingredients: Record<string, string> = {}
   let seen: Set<string> | null = null
   const fresh = new Set<string>()

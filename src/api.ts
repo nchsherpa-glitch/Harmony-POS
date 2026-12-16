@@ -205,7 +205,14 @@ export type CloseResult =
 
 export type KitchenStatus = 'new' | 'done' | 'collected'
 export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'> & { item_id?: string | null }
-export interface KitchenToday { business_day: string; items: { item_id: string; qty: number }[] }
+/** An ingredient and how much of it went into today's orders (refunds and leave-outs taken off). */
+export interface UsedIngredient { ingredient_id: string; name: string; unit: 'g' | 'ml' | 'pcs'; qty: number }
+export interface KitchenToday {
+  business_day: string; items: { item_id: string; qty: number }[]
+  /** Minutes after payment when an order in New turns red. */
+  target_min: number
+  used: UsedIngredient[]
+}
 export interface KitchenTicket {
   sale_id: string; status: KitchenStatus; updated_at: string
   order_no: number; dine: 'eat_in' | 'takeaway'; paid_at: string; lines: KitchenLine[]
@@ -660,7 +667,15 @@ export function makeApi(db: SupabaseClient) {
     async kitchenToday(token: string): Promise<KitchenToday> {
       const { data, error } = await db.rpc('kitchen_today', { p_token: token })
       if (error) throw plain(error)
-      return data as KitchenToday
+      const d = data as Partial<KitchenToday> & Pick<KitchenToday, 'business_day' | 'items'>
+      return { business_day: d.business_day, items: d.items, target_min: d.target_min ?? 10,
+        used: (d.used ?? []).map((u) => ({ ...u, qty: Number(u.qty) })) }
+    },
+    /** Changes the shop's prep target (1–120 minutes). Needs the Kitchen tick; logged. */
+    async setKitchenTarget(token: string, minutes: number): Promise<number> {
+      const { data, error } = await db.rpc('set_kitchen_target', { p_token: token, p_minutes: minutes })
+      if (error) throw plain(error)
+      return data as number
     },
     async setTicketStatus(token: string, saleId: string, status: KitchenStatus) {
       const { error } = await db.rpc('set_ticket_status', { p_token: token, p_sale: saleId, p_status: status })
