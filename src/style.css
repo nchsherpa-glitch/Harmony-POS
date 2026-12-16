@@ -229,9 +229,9 @@ body:not(:has(.order-panel)) .sell-basket { position: sticky; top: 16px; padding
 .open-card { margin: 0 0 12px; font-size: 14px; }
 .checklist { list-style: none; padding: 0; margin: 12px 0; }
 .checklist li { padding: 6px 0; font-size: 16px; }
-.check { display: inline-block; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; font-weight: 800; margin-right: 8px; }
-.check.ok { background: var(--lime); color: var(--ink); }
-.check.no { background: #fde2e2; color: var(--danger); }
+span.check { display: inline-block; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 50%; font-weight: 800; margin-right: 8px; }
+span.check.ok { background: var(--lime); color: var(--ink); }
+span.check.no { background: #fde2e2; color: var(--danger); }
 .r-refund { font-weight: 800; letter-spacing: 1px; border: 2px solid currentColor; padding: 2px 6px; margin: 6px auto 0; width: fit-content; }
 
 /* ---------- Orders & refunds ---------- */
@@ -442,3 +442,4 @@ body.cust main { max-width: none; margin: 0; padding: 0; height: 100vh; }
 .fc-totals span { color: var(--muted); font-size: 13px; }
 .fc-totals b { font-size: 20px; font-variant-numeric: tabular-nums; }
 #food-cost table, #fc-items, #fc-days { margin-bottom: 12px; }
+.ing-table td:nth-child(n+2) { white-space: nowrap; }
