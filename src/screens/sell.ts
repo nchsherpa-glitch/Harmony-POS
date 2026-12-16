@@ -253,8 +253,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   function pickItem(item: MenuItem) {
     if (item.kind === 'meal') return mealWizard(item)
     const groups = groupsFor(item.id)
-    if (!groups.length) return add({ item_id: item.id, extras: [], choices: [] })
-    extrasModal(item, (extras) => add({ item_id: item.id, extras, choices: [] }))
+    if (!groups.length) return add({ item_id: item.id, extras: [], remove: [], choices: [] })
+    extrasModal(item, (extras) => add({ item_id: item.id, extras, remove: [], choices: [] }))
   }
 
   /** Renders tappable extras chips for an item into `el`; returns a getter for the chosen ids. */
@@ -325,7 +325,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         </div>`)
       getExtras = pick ? extrasChips(box.querySelector('#chips')!, pick.item_id, pick.extras) : null
       box.querySelectorAll<HTMLButtonElement>('[data-opt]').forEach((b) => b.addEventListener('click', () => {
-        picks[step] = { slot_id: slot.id, item_id: b.dataset.opt!, extras: picks[step]?.item_id === b.dataset.opt ? picks[step]!.extras : [] }
+        picks[step] = { slot_id: slot.id, item_id: b.dataset.opt!, extras: picks[step]?.item_id === b.dataset.opt ? picks[step]!.extras : [], remove: [] }
         show()
       }))
       box.querySelector('#back')!.addEventListener('click', () => {
@@ -337,10 +337,10 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
         if (!picks[step]) return
         if (getExtras) picks[step]!.extras = getExtras()
         if (step < slots.length - 1) { step++; show(); return }
-        add({ item_id: meal.id, extras: [], choices: picks as BasketChoice[] })
+        add({ item_id: meal.id, extras: [], remove: [], choices: picks as BasketChoice[] })
       })
     }
-    if (!slots.length) return add({ item_id: meal.id, extras: [], choices: [] })
+    if (!slots.length) return add({ item_id: meal.id, extras: [], remove: [], choices: [] })
     show()
   }
 
@@ -572,7 +572,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       if (ore === null || ore < 100 || ore > 1_000_000) return showMessage(msg, 'A gift card value must be between 1 and 10.000 kr.')
       if (!/^\d{4}-\d{2}-\d{2}$/.test(until) || until < today || until > max) return showMessage(msg, 'Choose a valid-until date from today up to 10 years ahead.')
       if (giftLines() >= GIFT_MAX) return showMessage(msg, 'At most 5 gift cards on one order.')
-      add({ item_id: '', extras: [], choices: [], giftcard: { value_ore: ore, valid_until: until } })
+      add({ item_id: '', extras: [], remove: [], choices: [], giftcard: { value_ore: ore, valid_until: until } })
     })
     value.focus()
   }

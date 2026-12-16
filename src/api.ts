@@ -78,7 +78,7 @@ export type VoucherCheck =
   | { ok: false; reason: 'unknown' | 'expired' | 'used_up' | 'off' }
 export interface SaleDiscount { n: number; line_no: number | null; source: 'preset' | 'custom' | 'voucher'; name: string; amount_ore: number }
 export interface SaleLine {
-  line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra' | 'giftcard'
+  line_no: number; parent_line_no: number | null; line_type: 'item' | 'meal' | 'choice' | 'extra' | 'giftcard' | 'remove'
   slot_name: string | null; name: string; qty: number; unit_price_ore: number; line_total_ore: number
   /** This top-level line's share of the order's discounts (0 or missing = none). */
   discount_ore?: number

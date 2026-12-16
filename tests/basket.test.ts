@@ -28,10 +28,10 @@ const menu: Menu = {
   ],
 }
 
-const burger2: BasketLine = { key: 'a', item_id: 'burger', qty: 2, extras: ['cheese'], choices: [] }
+const burger2: BasketLine = { key: 'a', item_id: 'burger', qty: 2, extras: ['cheese'], remove: [], choices: [] }
 const meal: BasketLine = {
-  key: 'b', item_id: 'meal', qty: 1, extras: [],
-  choices: [{ slot_id: 's1', item_id: 'burger', extras: ['bacon'] }, { slot_id: 's2', item_id: 'large', extras: [] }, { slot_id: 's3', item_id: 'coke', extras: [] }],
+  key: 'b', item_id: 'meal', qty: 1, extras: [], remove: [],
+  choices: [{ slot_id: 's1', item_id: 'burger', extras: ['bacon'], remove: [] }, { slot_id: 's2', item_id: 'large', extras: [], remove: [] }, { slot_id: 's3', item_id: 'coke', extras: [], remove: [] }],
 }
 
 describe('basket pricing (mirrors the server)', () => {
@@ -62,13 +62,13 @@ describe('toSalePayload', () => {
   it('sends only ids and quantities, never prices', () => {
     const p = toSalePayload([burger2, meal])
     expect(JSON.stringify(p)).not.toMatch(/price|ore/)
-    expect(p[0]).toEqual({ item_id: 'burger', qty: 2, extras: ['cheese'], choices: [] })
+    expect(p[0]).toEqual({ item_id: 'burger', qty: 2, extras: ['cheese'], remove: [], choices: [] })
   })
 })
 
 describe('gift cards in the basket', () => {
-  const card: BasketLine = { key: 'g', item_id: '', qty: 1, extras: [], choices: [], giftcard: { value_ore: 20000, valid_until: '2029-12-16' } }
-  const burger: BasketLine = { key: 'b', item_id: 'burger', qty: 1, extras: [], choices: [] }
+  const card: BasketLine = { key: 'g', item_id: '', qty: 1, extras: [], remove: [], choices: [], giftcard: { value_ore: 20000, valid_until: '2029-12-16' } }
+  const burger: BasketLine = { key: 'b', item_id: 'burger', qty: 1, extras: [], remove: [], choices: [] }
   it('is worth its value, has no moms, and gets no share of an order discount', () => {
     expect(lineUnitOre(card, menu)).toBe(20000)
     const t = pricedBasket([burger, card], menu, [{ kind: 'percent', value: 10 }], 25)
@@ -86,5 +86,23 @@ describe('gift cards in the basket', () => {
     expect(describeLine(card, menu)).toEqual({ title: 'Gift card', details: ['Valid until 16.12.2029'] })
     expect(isGiftLine(card)).toBe(true)
     expect(isGiftLine(burger)).toBe(false)
+  })
+})
+
+describe('leave-outs', () => {
+  const noOnion: BasketLine = { key: 'r', item_id: 'burger', qty: 1, extras: ['cheese'], remove: ['Onion'], choices: [] }
+  it('shows the extras, then each leave-out', () => {
+    expect(describeLine(noOnion, menu).details).toEqual(['+ Cheese', 'No Onion'])
+  })
+  it('sends the leave-outs with the order', () => {
+    expect(toSalePayload([noOnion])[0]).toMatchObject({ item_id: 'burger', extras: ['cheese'], remove: ['Onion'] })
+  })
+  it('puts a meal choice\'s leave-outs in its own detail line', () => {
+    const m: BasketLine = { ...meal, choices: [{ slot_id: 's1', item_id: 'burger', extras: ['cheese'], remove: ['Onion'] }, ...meal.choices.slice(1)] }
+    expect(describeLine(m, menu).details[0]).toBe('Burger: Classic Burger + Cheese · No Onion')
+    expect((toSalePayload([m])[0] as any).choices[0]).toEqual({ slot_id: 's1', item_id: 'burger', extras: ['cheese'], remove: ['Onion'] })
+  })
+  it('costs nothing', () => {
+    expect(lineUnitOre(noOnion, menu)).toBe(7000)
   })
 })

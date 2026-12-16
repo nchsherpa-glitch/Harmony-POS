@@ -14,6 +14,17 @@ describe('waitLabel', () => {
 })
 
 describe('kitchenRows', () => {
+  it('shows a leave-out as NO <ingredient> under its item, and the recipe on one line', () => {
+    const rows = kitchenRows([
+      { line_no: 1, parent_line_no: null, line_type: 'item', slot_name: null, name: 'Classic Burger', qty: 1, item_id: 'b' },
+      { line_no: 2, parent_line_no: 1, line_type: 'remove', slot_name: null, name: 'Onion', qty: 1 },
+    ], { b: 'Patty\nCheddar\nOnion' })
+    expect(rows).toEqual([
+      { depth: 0, kind: 'item', text: '1 × Classic Burger' },
+      { depth: 1, kind: 'ingredients', text: 'Patty, Cheddar, Onion' },
+      { depth: 1, kind: 'remove', text: 'NO Onion' },
+    ])
+  })
   it('nests extras and meal choices under their item', () => {
     const rows = kitchenRows([
       { line_no: 1, parent_line_no: null, line_type: 'item', slot_name: null, name: 'Classic Burger', qty: 2 },

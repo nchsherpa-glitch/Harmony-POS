@@ -39,3 +39,15 @@ describe('receipt with discounts', () => {
     expect(t).toMatch(/Refunded −18,00 kr\./)
   })
 })
+
+describe('receipt with leave-outs', () => {
+  it('labels a leave-out No <ingredient> under its item, without a price', () => {
+    const r: SaleRecord = { ...base, discounts: [], total_ore: 13000, lines: [
+      { ...base.lines[0], discount_ore: 0 },
+      { line_no: 2, parent_line_no: 1, line_type: 'remove', slot_name: null, name: 'Onion', qty: 2, unit_price_ore: 0, line_total_ore: 0, discount_ore: 0 },
+    ] }
+    const t = text(receiptHtml(r, 'KTM', 'Ann', settings))
+    expect(t).toMatch(/2 × Burger 130,00 kr\. No Onion/)
+    expect(t).not.toMatch(/No Onion 0,00/)
+  })
+})

@@ -12,7 +12,7 @@ const menu = {
   extras: [{ id: 'cheese', group_id: 'g', name: 'Cheese', price_ore: 1000, sort: 1, active: true }],
 } as unknown as Menu
 
-const line = (key: string, item_id: string, qty: number, extras: string[] = []): BasketLine => ({ key, item_id, qty, extras, choices: [] })
+const line = (key: string, item_id: string, qty: number, extras: string[] = []): BasketLine => ({ key, item_id, qty, extras, remove: [], choices: [] })
 const base = (over: Partial<TillState> = {}): TillState => ({
   shop: 'KTM Smash Burger', footer: null, basket: [], menu, discounts: [],
   priced: { amounts: [], total_ore: 0, vat_ore: 0 }, pay: null, ...over,
@@ -41,7 +41,7 @@ describe('buildView', () => {
 
   it('a gift card being bought shows as Gift card with its value', () => {
     const v = buildView(base({
-      basket: [{ key: 'g', item_id: '', qty: 1, extras: [], choices: [], giftcard: { value_ore: 50000, valid_until: '2029-12-16' } }],
+      basket: [{ key: 'g', item_id: '', qty: 1, extras: [], remove: [], choices: [], giftcard: { value_ore: 50000, valid_until: '2029-12-16' } }],
       priced: { amounts: [], total_ore: 50000, vat_ore: 0 },
     }))
     expect(v.state === 'order' && v.lines[0]).toMatchObject({ title: 'Gift card', amount_ore: 50000 })

@@ -1,4 +1,5 @@
 // Pure helpers for the kitchen screen (no screen code, easy to test).
+import { recipeList } from './recipe'
 import type { KitchenLine, KitchenStatus } from './api'
 
 /** "just now", "1 min", "12 min", "1 h 05 min" since the order was paid. */
@@ -20,9 +21,10 @@ export function kitchenRows(lines: KitchenLine[], ingredients: Record<string, st
     for (const l of lines.filter((x) => x.parent_line_no === parent)) {
       const text = l.line_type === 'choice' ? `${l.slot_name ?? ''}: ${l.name}`
         : l.line_type === 'extra' ? `+ ${l.name}`
+        : l.line_type === 'remove' ? `NO ${l.name}`
         : `${l.qty} × ${l.name}`
       rows.push({ depth, kind: l.line_type, text })
-      const what = l.line_type === 'item' || l.line_type === 'choice' ? ingredients[l.item_id ?? ''] : ''
+      const what = l.line_type === 'item' || l.line_type === 'choice' ? recipeList(ingredients[l.item_id ?? '']).join(', ') : ''
       if (what) rows.push({ depth: depth + 1, kind: 'ingredients', text: what })
       walk(l.line_no, depth + 1)
     }

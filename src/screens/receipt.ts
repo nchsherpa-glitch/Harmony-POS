@@ -25,7 +25,8 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
   const orderDiscounts = isRefund ? [] : discounts.filter((d) => d.line_no === null)
   const subtotal = sale.lines.reduce((a, l) => a + l.line_total_ore, 0)
   const lineHtml = (l: SaleLine, depth: number): string => {
-    const label = l.line_type === 'choice' ? `${l.slot_name}: ${l.name}` : l.line_type === 'extra' ? `+ ${l.name}` : `${l.qty} × ${l.name}`
+    const label = l.line_type === 'choice' ? `${l.slot_name}: ${l.name}` : l.line_type === 'extra' ? `+ ${l.name}`
+      : l.line_type === 'remove' ? `No ${l.name}` : `${l.qty} × ${l.name}`
     const price = depth === 0 || l.line_total_ore ? formatKr(l.line_total_ore) : ''
     return `<div class="r-line d${depth}"><span>${esc(label)}</span><span>${price}</span></div>` +
       children(l.line_no).map((c) => lineHtml(c, depth + 1)).join('') + (depth === 0 ? lineDiscounts(l) : '')

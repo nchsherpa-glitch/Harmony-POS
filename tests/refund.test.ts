@@ -22,6 +22,14 @@ describe('refundableLines', () => {
   })
 })
 
+describe('refundableLines with leave-outs', () => {
+  it('shows a leave-out as No <ingredient>', () => {
+    const r = refundableLines([L(1, null, 'item', 'Classic Burger', 1, 6500), L(2, 1, 'remove', 'Onion', 1, 0)], [])
+    expect(r[0].details).toEqual(['No Onion'])
+    expect(r[0].unit_ore).toBe(6500)
+  })
+})
+
 describe('refundTotal', () => {
   it('adds the chosen quantities, capped at what is left', () => {
     const r = refundableLines(sale, [])

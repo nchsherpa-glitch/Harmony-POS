@@ -28,7 +28,7 @@ export function refundableLines(lines: SaleLine[], refunds: Pick<RefundInfo, 'li
     return {
       line_no: l.line_no,
       title: l.name,
-      details: sub.map((c) => (c.line_type === 'choice' ? `${c.slot_name}: ${c.name}` : `+ ${c.name}`)),
+      details: sub.map((c) => (c.line_type === 'choice' ? `${c.slot_name}: ${c.name}` : c.line_type === 'remove' ? `No ${c.name}` : `+ ${c.name}`)),
       unit_ore: l.unit_price_ore + sub.reduce((a, c) => a + c.unit_price_ore, 0),
       sold: l.qty,
       left: Math.max(0, l.qty - done),

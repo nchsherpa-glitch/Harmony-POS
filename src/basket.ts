@@ -3,9 +3,10 @@ import type { Menu } from './api'
 import { applyDiscounts, type DiscountReq } from './discount'
 import { danishDate } from './giftcard'
 
-export interface BasketChoice { slot_id: string; item_id: string; extras: string[] }
+/** remove: ingredients the guest wants left out (spelled as in the recipe). */
+export interface BasketChoice { slot_id: string; item_id: string; extras: string[]; remove: string[] }
 export interface BasketLine {
-  key: string; item_id: string; qty: number; extras: string[]; choices: BasketChoice[]
+  key: string; item_id: string; qty: number; extras: string[]; remove: string[]; choices: BasketChoice[]
   /** A gift card being sold (item_id is then ''): worth its value, no moms, no discounts. */
   giftcard?: { value_ore: number; valid_until: string }
 }
@@ -53,15 +54,16 @@ export function describeLine(line: BasketLine, menu: Menu): { title: string; det
     ? line.choices.map((c) => {
         const slot = menu.slots.find((s) => s.id === c.slot_id)?.name ?? ''
         const ex = names(c.extras)
-        return `${slot}: ${item(menu, c.item_id)?.name ?? '?'}${ex.length ? ' + ' + ex.join(' + ') : ''}`
+        const rm = c.remove.map((r) => ` · No ${r}`).join('')
+        return `${slot}: ${item(menu, c.item_id)?.name ?? '?'}${ex.length ? ' + ' + ex.join(' + ') : ''}${rm}`
       })
-    : names(line.extras).map((n) => `+ ${n}`)
+    : [...names(line.extras).map((n) => `+ ${n}`), ...line.remove.map((r) => `No ${r}`)]
   return { title: item(menu, line.item_id)?.name ?? '?', details }
 }
 
 export function toSalePayload(lines: BasketLine[]) {
   return lines.map((l) => l.giftcard ? { giftcard: { ...l.giftcard } } : ({
-    item_id: l.item_id, qty: l.qty, extras: [...l.extras],
-    choices: l.choices.map((c) => ({ slot_id: c.slot_id, item_id: c.item_id, extras: [...c.extras] })),
+    item_id: l.item_id, qty: l.qty, extras: [...l.extras], remove: [...l.remove],
+    choices: l.choices.map((c) => ({ slot_id: c.slot_id, item_id: c.item_id, extras: [...c.extras], remove: [...c.remove] })),
   }))
 }
