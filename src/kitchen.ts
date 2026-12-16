@@ -1,6 +1,6 @@
 // Pure helpers for the kitchen screen (no screen code, easy to test).
 import { recipeList } from './recipe'
-import type { KitchenLine, KitchenStatus } from './api'
+import type { KitchenLine, KitchenStatus, KitchenTicket, OnlineStatus } from './api'
 
 /** "just now", "1 min", "12 min", "1 h 05 min" since the order was paid. */
 export function waitLabel(paidIso: string, nowMs: number): string {
@@ -77,4 +77,41 @@ export function amountLabel(qty: number, unit: 'g' | 'ml' | 'pcs'): string {
   if (unit === 'pcs') return `${tenth} pcs`
   if (tenth < 1000) return `${tenth} ${unit}`
   return `${Math.round(tenth / 10) / 100} ${unit === 'g' ? 'kg' : 'l'}`
+}
+
+/** "18:45" in the till's own time. */
+export function clockLabel(ms: number): string {
+  const d = new Date(ms)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** The online status in words, for the bar at the top of the kitchen screen. */
+export function onlineLine(s: OnlineStatus, nowMs: number): string {
+  if (s.state === 'delayed') {
+    return `Delayed +${s.delay_min} min` + (s.earliest_pickup ? ` (orders ready from ${clockLabel(Date.parse(s.earliest_pickup))})` : '')
+  }
+  if (s.state === 'paused' && s.reopens_at) {
+    const at = Date.parse(s.reopens_at)
+    return `Paused – opens ${clockLabel(at)} (${Math.max(1, Math.ceil((at - nowMs) / 60000))} min left)`
+  }
+  if (s.state === 'closed') return 'Closed today'
+  return 'Open'
+}
+
+type Due = Pick<KitchenTicket, 'channel' | 'paid_at' | 'pickup_at'>
+/** When an order must be ready: the pickup time of an online order, paid time + prep target for a till order. */
+export function dueMs(t: Due, targetMin: number): number {
+  if (t.channel === 'online' && t.pickup_at) return Date.parse(t.pickup_at)
+  return Date.parse(t.paid_at) + targetMin * 60000
+}
+
+/** Late: an online order past its pickup time; a till order once the prep target is reached. */
+export function isTicketLate(t: Due, nowMs: number, targetMin: number): boolean {
+  if (t.channel === 'online' && t.pickup_at) return nowMs > Date.parse(t.pickup_at)
+  return isLate(t.paid_at, nowMs, targetMin)
+}
+
+/** An online order whose pickup is still more than the prep target away: shown dimmed, "starts 18:50". */
+export function startsSoon(t: Due, nowMs: number, targetMin: number): boolean {
+  return t.channel === 'online' && !!t.pickup_at && Date.parse(t.pickup_at) - nowMs > targetMin * 60000
 }

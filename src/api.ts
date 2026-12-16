@@ -207,15 +207,31 @@ export type KitchenStatus = 'new' | 'done' | 'collected'
 export type KitchenLine = Pick<SaleLine, 'line_no' | 'parent_line_no' | 'line_type' | 'slot_name' | 'name' | 'qty'> & { item_id?: string | null }
 /** An ingredient and how much of it went into today's orders (refunds and leave-outs taken off). */
 export interface UsedIngredient { ingredient_id: string; name: string; unit: 'g' | 'ml' | 'pcs'; qty: number }
+/** What online customers get right now. A pause that ran out, or yesterday's close, already reads as open. */
+export interface OnlineStatus {
+  state: 'open' | 'delayed' | 'paused' | 'closed'
+  delay_min: number
+  /** When a pause ends (only while paused). */
+  reopens_at: string | null
+  /** The earliest pickup an online customer can choose (only while open or delayed). */
+  earliest_pickup: string | null
+  /** Most online orders per 15-minute pickup slot. */
+  slot_max: number
+}
+export type OnlineAction = 'open' | 'delay' | 'pause' | 'close_today'
+export const ONLINE_OPEN: OnlineStatus = { state: 'open', delay_min: 0, reopens_at: null, earliest_pickup: null, slot_max: 3 }
 export interface KitchenToday {
   business_day: string; items: { item_id: string; qty: number }[]
   /** Minutes after payment when an order in New turns red. */
   target_min: number
   used: UsedIngredient[]
+  online: OnlineStatus
 }
 export interface KitchenTicket {
   sale_id: string; status: KitchenStatus; updated_at: string
   order_no: number; dine: 'eat_in' | 'takeaway'; paid_at: string; lines: KitchenLine[]
+  /** 'online' for an order paid in the app; then it has the customer's name and a pickup time. */
+  channel: 'till' | 'online'; customer_name: string | null; pickup_at: string | null
 }
 
 export class SessionExpired extends Error {
@@ -668,7 +684,8 @@ export function makeApi(db: SupabaseClient) {
     async getKitchenTickets(token: string, sinceIso: string): Promise<KitchenTicket[]> {
       const { data, error } = await db.rpc('kitchen_orders', { p_token: token, p_since: sinceIso })
       if (error) throw plain(error)
-      return (data ?? []) as KitchenTicket[]
+      return ((data ?? []) as Partial<KitchenTicket>[]).map((t) =>
+        ({ ...t, channel: t.channel ?? 'till', customer_name: t.customer_name ?? null, pickup_at: t.pickup_at ?? null }) as KitchenTicket)
     },
     /** How many of each menu item were sold this business day (refunds taken off). Managers only. */
     async kitchenToday(token: string): Promise<KitchenToday> {
@@ -676,7 +693,19 @@ export function makeApi(db: SupabaseClient) {
       if (error) throw plain(error)
       const d = data as Partial<KitchenToday> & Pick<KitchenToday, 'business_day' | 'items'>
       return { business_day: d.business_day, items: d.items, target_min: d.target_min ?? 10,
-        used: (d.used ?? []).map((u) => ({ ...u, qty: Number(u.qty) })) }
+        used: (d.used ?? []).map((u) => ({ ...u, qty: Number(u.qty) })), online: d.online ?? { ...ONLINE_OPEN } }
+    },
+    /** Open, delay (15/30/45 min), pause (15/30/60 min) or close online orders for today. Needs the Online orders tick; logged. */
+    async setOnlineStatus(token: string, action: OnlineAction, minutes?: number): Promise<OnlineStatus> {
+      const { data, error } = await db.rpc('set_online_status', { p_token: token, p_action: action, p_minutes: minutes ?? null })
+      if (error) throw plain(error)
+      return data as OnlineStatus
+    },
+    /** The most online orders per 15-minute pickup slot (1–20). Owner only. */
+    async setOnlineSlotMax(storeId: string, max: number): Promise<number> {
+      const { data, error } = await db.rpc('set_online_slot_max', { p_store: storeId, p_max: max })
+      if (error) throw plain(error)
+      return data as number
     },
     /** Changes the shop's prep target (1–120 minutes). Needs the Kitchen tick; logged. */
     async setKitchenTarget(token: string, minutes: number): Promise<number> {

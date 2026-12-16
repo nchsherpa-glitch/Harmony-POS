@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { PERMS, can, hasBackOffice, showsWelcome, approvers } from '../src/perms'
+import { PERMS, can, hasBackOffice, showsWelcome, approvers, opensKitchen } from '../src/perms'
 
 describe('permissions', () => {
-  it('lists the 13 keys in the same order as the database', () => {
+  it('lists the 14 keys in the same order as the database', () => {
     expect(PERMS.map((p) => p.key)).toEqual(['orders_today', 'orders_past', 'refund_self', 'approve', 'kitchen', 'bo_menu',
-      'bo_ingredients', 'bo_discounts', 'bo_giftcards', 'bo_card', 'bo_reports', 'bo_history', 'bo_staff'])
+      'bo_ingredients', 'bo_discounts', 'bo_giftcards', 'bo_card', 'bo_reports', 'bo_history', 'bo_staff', 'online'])
+    expect(PERMS.find((p) => p.key === 'online')).toEqual({ key: 'online', label: 'Turn online orders on, off or delay them (kitchen screen)', group: 'till' })
     expect(PERMS.find((p) => p.key === 'refund_self')?.label).toBe("Give refunds without a manager's PIN")
     expect(PERMS.filter((p) => p.group === 'backoffice').every((p) => p.key.startsWith('bo_'))).toBe(true)
   })
@@ -19,6 +20,14 @@ describe('permissions', () => {
     expect(showsWelcome(['kitchen'])).toBe(true)
     expect(showsWelcome(['orders_today', 'approve'])).toBe(false)
     expect(showsWelcome(undefined)).toBe(false)
+    expect(showsWelcome(['online'])).toBe(true)
+  })
+  it('opens the kitchen screen with the Kitchen or the Online orders tick', () => {
+    expect(can(['online'], 'online')).toBe(true)
+    expect(opensKitchen(['online'])).toBe(true)
+    expect(opensKitchen(['kitchen'])).toBe(true)
+    expect(opensKitchen(['orders_today', 'bo_menu'])).toBe(false)
+    expect(opensKitchen(null)).toBe(false)
   })
 })
 

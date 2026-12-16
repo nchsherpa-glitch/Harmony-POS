@@ -87,11 +87,12 @@ describe('kitchen api', () => {
     const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: rows, error: null }) } }
     const t = await makeApi(db).getKitchenTickets('tok', '2026-12-15T00:00:00Z')
     expect(calls).toEqual([['kitchen_orders', { p_token: 'tok', p_since: '2026-12-15T00:00:00Z' }]])
-    expect(t).toEqual(rows)
+    expect(t).toEqual([{ ...rows[0], channel: 'till', customer_name: null, pickup_at: null }])
   })
   it('fills the prep target and ingredients used when an older database leaves them out', async () => {
     const db: any = { rpc: () => Promise.resolve({ data: { business_day: '2026-12-16', items: [] }, error: null }) }
-    expect(await makeApi(db).kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [], target_min: 10, used: [] })
+    expect(await makeApi(db).kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [], target_min: 10, used: [],
+      online: { state: 'open', delay_min: 0, reopens_at: null, earliest_pickup: null, slot_max: 3 } })
   })
   it('turns ingredient amounts into numbers', async () => {
     const used = [{ ingredient_id: 'i', name: 'Bacon', unit: 'g', qty: '30.000' }]
@@ -105,6 +106,31 @@ describe('kitchen api', () => {
     const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: 12, error: null }) } }
     expect(await makeApi(db).setKitchenTarget('tok', 12)).toBe(12)
     expect(calls).toEqual([['set_kitchen_target', { p_token: 'tok', p_minutes: 12 }]])
+  })
+  it('passes the online status through', async () => {
+    const online = { state: 'paused', delay_min: 0, reopens_at: '2026-12-17T17:45:00Z', earliest_pickup: null, slot_max: 4 }
+    const db: any = { rpc: () => Promise.resolve({ data: { business_day: 'd', items: [], target_min: 12, used: [], online }, error: null }) }
+    expect((await makeApi(db).kitchenToday('tok')).online).toEqual(online)
+  })
+  it('opens, delays, pauses or closes online orders with the sign-in', async () => {
+    const calls: any[] = []
+    const st = { state: 'paused', delay_min: 0, reopens_at: 'x', earliest_pickup: null, slot_max: 3 }
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: st, error: null }) } }
+    expect(await makeApi(db).setOnlineStatus('tok', 'pause', 30)).toEqual(st)
+    await makeApi(db).setOnlineStatus('tok', 'close_today')
+    expect(calls).toEqual([['set_online_status', { p_token: 'tok', p_action: 'pause', p_minutes: 30 }],
+      ['set_online_status', { p_token: 'tok', p_action: 'close_today', p_minutes: null }]])
+  })
+  it('sets the online orders per 15 minutes for the shop', async () => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: 5, error: null }) } }
+    expect(await makeApi(db).setOnlineSlotMax('s1', 5)).toBe(5)
+    expect(calls).toEqual([['set_online_slot_max', { p_store: 's1', p_max: 5 }]])
+  })
+  it('fills in till defaults for kitchen tickets from before online orders', async () => {
+    const t = { sale_id: 's', status: 'new', updated_at: 'u', order_no: 1, dine: 'eat_in', paid_at: 'p', lines: [] }
+    const db: any = { rpc: () => Promise.resolve({ data: [t], error: null }) }
+    expect(await makeApi(db).getKitchenTickets('tok', 'x')).toEqual([{ ...t, channel: 'till', customer_name: null, pickup_at: null }])
   })
   it('sends the PIN ticket with status changes and maps an expired ticket', async () => {
     const calls: any[] = []
@@ -307,7 +333,8 @@ describe('kitchen extras api', () => {
   })
   it("asks today's counts with the kitchen sign-in only", async () => {
     const { calls, api } = rec({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }] })
-    expect(await api.kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }], target_min: 10, used: [] })
+    expect(await api.kitchenToday('tok')).toEqual({ business_day: '2026-12-16', items: [{ item_id: 'a', qty: 3 }], target_min: 10, used: [],
+      online: { state: 'open', delay_min: 0, reopens_at: null, earliest_pickup: null, slot_max: 3 } })
     expect(calls).toEqual([['kitchen_today', { p_token: 'tok' }]])
   })
   it('reads ingredients with the menu and the item of each kitchen line', async () => {

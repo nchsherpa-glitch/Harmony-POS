@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountLabel, isLate, kitchenRows, kitchenTally, newArrivals, waitLabel } from '../src/kitchen'
+import { amountLabel, dueMs, isLate, isTicketLate, kitchenRows, kitchenTally, newArrivals, onlineLine, startsSoon, waitLabel } from '../src/kitchen'
 
 describe('waitLabel', () => {
   const paid = '2026-12-15T12:00:00Z'
@@ -128,5 +128,38 @@ describe('amountLabel', () => {
     expect(amountLabel(2500, 'ml')).toBe('2.5 l')
     expect(amountLabel(42, 'pcs')).toBe('42 pcs')
     expect(amountLabel(2.25, 'pcs')).toBe('2.3 pcs')
+  })
+})
+
+describe('online orders on the kitchen screen', () => {
+  // Local times, so the test reads the same in any time zone.
+  const at = (h: number, m: number, sec = 0) => new Date(2026, 11, 17, h, m, sec).getTime()
+  const iso = (h: number, m: number) => new Date(at(h, m)).toISOString()
+  const base = { state: 'open' as const, delay_min: 0, reopens_at: null, earliest_pickup: null, slot_max: 3 }
+  it('says what online customers get right now', () => {
+    expect(onlineLine(base, at(18, 33))).toBe('Open')
+    expect(onlineLine({ ...base, state: 'delayed', delay_min: 30, earliest_pickup: iso(19, 5) }, at(18, 33)))
+      .toBe('Delayed +30 min (orders ready from 19:05)')
+    expect(onlineLine({ ...base, state: 'paused', reopens_at: iso(18, 45) }, at(18, 33))).toBe('Paused – opens 18:45 (12 min left)')
+    expect(onlineLine({ ...base, state: 'paused', reopens_at: iso(18, 45) }, at(18, 44, 30))).toBe('Paused – opens 18:45 (1 min left)')
+    expect(onlineLine({ ...base, state: 'closed' }, at(18, 33))).toBe('Closed today')
+  })
+  const till = { sale_id: 'a', status: 'new' as const, updated_at: '', order_no: 1, dine: 'takeaway' as const, paid_at: iso(18, 30),
+    lines: [], channel: 'till' as const, customer_name: null, pickup_at: null }
+  const online = { ...till, sale_id: 'b', paid_at: iso(18, 0), channel: 'online' as const, customer_name: 'Anna', pickup_at: iso(19, 0) }
+  it('is due at the pickup time for online orders, and paid + target for till orders', () => {
+    expect(dueMs(online, 10)).toBe(at(19, 0))
+    expect(dueMs(till, 10)).toBe(at(18, 40))
+  })
+  it('turns an online order late once its pickup time has passed', () => {
+    expect(isTicketLate(online, at(19, 0, 1), 10)).toBe(true)
+    expect(isTicketLate(online, at(18, 59), 10)).toBe(false)
+    expect(isTicketLate(till, at(18, 40), 10)).toBe(true)
+    expect(isTicketLate(till, at(18, 39), 10)).toBe(false)
+  })
+  it('dims an online order whose pickup is still more than the prep target away', () => {
+    expect(startsSoon(online, at(18, 40), 10)).toBe(true)
+    expect(startsSoon(online, at(18, 50), 10)).toBe(false)
+    expect(startsSoon(till, at(18, 0), 10)).toBe(false)
   })
 })

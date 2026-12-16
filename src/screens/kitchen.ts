@@ -1,4 +1,4 @@
-import { SessionExpired, type Api, type KitchenStatus, type KitchenTicket, type KitchenToday, type Membership, type Menu, type StaffSession } from '../api'
+import { ONLINE_OPEN, SessionExpired, type Api, type KitchenStatus, type KitchenTicket, type KitchenToday, type Membership, type Menu, type StaffSession } from '../api'
 import { amountLabel, isLate, kitchenRows, kitchenTally, newArrivals, waitLabel } from '../kitchen'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
@@ -36,7 +36,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
   const token = who.token!
   let tickets: KitchenTicket[] = []
   let menu: Menu | null = null, menuAt = 0
-  let today: KitchenToday = { business_day: '', items: [], target_min: 10, used: [] }
+  let today: KitchenToday = { business_day: '', items: [], target_min: 10, used: [], online: { ...ONLINE_OPEN } }
   let ingredients: Record<string, string> = {}
   let seen: Set<string> | null = null
   const fresh = new Set<string>()

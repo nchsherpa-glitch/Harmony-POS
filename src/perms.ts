@@ -1,7 +1,7 @@
 // What a role may do. Same keys and order as private.perm_keys() in the database.
 import type { Role } from './api'
 export type PermKey = 'orders_today' | 'orders_past' | 'refund_self' | 'approve' | 'kitchen' | 'bo_menu' | 'bo_ingredients'
-  | 'bo_discounts' | 'bo_giftcards' | 'bo_card' | 'bo_reports' | 'bo_history' | 'bo_staff'
+  | 'bo_discounts' | 'bo_giftcards' | 'bo_card' | 'bo_reports' | 'bo_history' | 'bo_staff' | 'online'
 
 export const PERMS: { key: PermKey; label: string; group: 'till' | 'backoffice' }[] = [
   { key: 'orders_today', label: "See today's orders (and reprint receipts)", group: 'till' },
@@ -17,6 +17,7 @@ export const PERMS: { key: PermKey; label: string; group: 'till' | 'backoffice' 
   { key: 'bo_reports', label: 'Reports and food cost', group: 'backoffice' },
   { key: 'bo_history', label: 'Order history', group: 'backoffice' },
   { key: 'bo_staff', label: 'Staff (add and edit people, give them a role)', group: 'backoffice' },
+  { key: 'online', label: 'Turn online orders on, off or delay them (kitchen screen)', group: 'till' },
 ]
 
 type Perms = readonly string[] | null | undefined
@@ -30,9 +31,14 @@ export function hasBackOffice(perms: Perms): boolean {
   return !!perms?.some((p) => p.startsWith('bo_'))
 }
 
+/** The kitchen screen: for the Kitchen tick, and for the Online orders tick (its control bar lives there). */
+export function opensKitchen(perms: Perms): boolean {
+  return can(perms, 'kitchen') || can(perms, 'online')
+}
+
 /** After the PIN: the welcome screen (kitchen / back office) instead of going straight to selling. */
 export function showsWelcome(perms: Perms): boolean {
-  return can(perms, 'kitchen') || hasBackOffice(perms)
+  return opensKitchen(perms) || hasBackOffice(perms)
 }
 
 /** Staff who may approve a refund or the close of day with their code: their role has the Approve tick, or is the Owner role. */
