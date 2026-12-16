@@ -213,6 +213,18 @@ body:not(:has(.order-panel)) .sell-basket { position: sticky; top: 16px; padding
 .tally-row { font-size: 16px; padding: 4px 0; }
 .tally-row .make { font-weight: 800; }
 .tally-row .make.zero { color: var(--muted); font-weight: 400; }
+.ticket.late { border-color: #d62828; background: #fff1f1; }
+.ticket.late .k-wait { color: #d62828; font-weight: 800; font-size: 15px; }
+.k-target { background: #fff; color: var(--cobalt); border: 2px solid var(--cobalt); border-radius: 999px; padding: 6px 14px; font-weight: 700; }
+.k-target-edit { display: inline-flex; gap: 8px; align-items: center; }
+.k-target-edit input { width: 64px; }
+.tally-row.total[role="button"] { cursor: pointer; }
+.tally-row.total[role="button"] b::before { content: '▾ '; color: var(--lime-dark); }
+.tally-group.folded .tally-row.total b::before { content: '▸ '; }
+.tally-group.folded .tally-row:not(.total) { display: none; }
+.tally .used-title { margin-top: 18px; }
+.used-row { display: grid; grid-template-columns: 1fr auto; gap: 6px; font-size: 16px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.used-row span { font-weight: 800; color: var(--cobalt); }
 .k-actions { display: flex; gap: 8px; align-items: center; margin-top: auto; }
 .k-ready, .k-collected { flex: 1; font-size: 18px; font-weight: 700; padding: 14px; border-radius: 10px; border: 0; cursor: pointer; }
 .k-ready { background: var(--lime); color: var(--ink); }
