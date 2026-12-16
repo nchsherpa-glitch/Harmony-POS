@@ -16,7 +16,7 @@ export async function cardReaderScreen(api: Api, m: Membership) {
   }
   const vaultOk = st.key_set && st.merchant_set
   const root = mount(`
-    <div class="card">
+    <div class="card form-page">
       <h1>Card reader</h1>
       <p class="hint">Card payments go through SumUp. The SumUp key is kept only in the Supabase Vault, never in this app.</p>
       <ul class="checklist">

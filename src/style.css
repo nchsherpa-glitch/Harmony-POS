@@ -92,7 +92,7 @@ td.cap { text-transform: capitalize; }
 .space { height: 24px; }
 .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
 
-/* Back office tabs */
+
 /* Back office: side menu in groups, page beside it */
 body:has(.office) main { max-width: 1240px; padding: 28px 24px; }
 .office { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
@@ -106,7 +106,6 @@ body:has(.office) main { max-width: 1240px; padding: 28px 24px; }
 .tab.on { background: var(--mustard); color: var(--ink); font-weight: 800; }
 .side #back { text-align: left; padding: 10px; border-top: 1px solid var(--line); border-radius: 0; margin-top: 4px; padding-top: 16px; }
 .office-main { min-width: 0; }
-.office-main > * + * { margin-top: 24px; }
 .form-page { max-width: 760px; }
 @media (max-width: 760px) {
   .office { grid-template-columns: minmax(0, 1fr); gap: 18px; }
@@ -198,6 +197,7 @@ body:not(:has(.order-panel)) .sell-basket { position: sticky; top: 16px; padding
 .r-small { font-size: 11px; color: #666; margin-top: 6px; }
 @media print {
   .bar, .no-print, .modal-bg, .tabs { display: none !important; }
+  .office { display: block; }
   .print-only { display: block !important; }
   .eod-cols { display: block !important; }
   body, main { background: #fff; padding: 0; margin: 0; }
@@ -306,6 +306,7 @@ table.orders tr.faded { color: var(--muted); }
 .z-row b { color: var(--ember); font-size: 18px; }
 .settings textarea, #item-form textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; box-sizing: border-box; }
 .settings h2 { margin-top: 22px; }
+.settings h2:first-child { margin-top: 0; }
 @media (max-width: 760px) { .eod-cols { grid-template-columns: 1fr; } .z-row { grid-template-columns: 50px 1fr; } }
 
 /* Discounts on the till and receipts */
