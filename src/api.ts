@@ -495,6 +495,13 @@ export function makeApi(db: SupabaseClient) {
       if (!z) throw new Error('Z report not found.')
       return { ...z, grand_sales_ore: Number(z.grand_sales_ore), grand_refunds_ore: Number(z.grand_refunds_ore) }
     },
+    /** The Z report just closed at the till: only for the person who closed it or the manager who approved it, for 1 hour. */
+    async getTillZ(token: string, zId: string): Promise<ZReport> {
+      const { data, error } = await db.rpc('till_z_report', { p_token: token, p_z: zId })
+      if (error) throw plain(error)
+      const z = data as any
+      return { ...z, grand_sales_ore: Number(z.grand_sales_ore), grand_refunds_ore: Number(z.grand_refunds_ore) }
+    },
     async zReprinted(zId: string) {
       const { error } = await db.rpc('z_reprinted', { p_z: zId })
       if (error) throw plain(error)

@@ -114,6 +114,19 @@ describe('kitchen api', () => {
   })
 })
 
+describe('Z report at the till', () => {
+  it('asks the checked lookup with the PIN sign-in and turns big totals into numbers', async () => {
+    const calls: any[] = []
+    const z = { id: 'z1', z_no: 3, grand_sales_ore: '120000', grand_refunds_ore: '500', report: {} }
+    const db: any = { rpc: (fn: string, a: object) => { calls.push([fn, a]); return Promise.resolve({ data: z, error: null }) } }
+    const r = await makeApi(db).getTillZ('tok', 'z1')
+    expect(calls).toEqual([['till_z_report', { p_token: 'tok', p_z: 'z1' }]])
+    expect(r.z_no).toBe(3)
+    expect(r.grand_sales_ore).toBe(120000)
+    expect(r.grand_refunds_ore).toBe(500)
+  })
+})
+
 describe('card api', () => {
   it('sends only ids to the card functions, never amounts or SumUp keys', async () => {
     const calls: any[] = []

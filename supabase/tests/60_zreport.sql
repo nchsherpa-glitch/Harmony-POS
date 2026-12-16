@@ -128,10 +128,10 @@ begin
   z := public.close_day(ta, 112000, 12000, 'Wrong change', bo, '000000', 100000);
   if z->>'reason' <> 'invalid' then raise exception 'wrong PIN: %', z; end if;
   if t.failed(bo) <> 1 then raise exception 'a wrong PIN must count'; end if;
-  if exists (select 1 from public.z_reports where store_id = '60000000-0000-0000-0000-000000000006') then raise exception 'no Z without approval'; end if;
+  if exists (select 1 from t.z_reports where store_id = '60000000-0000-0000-0000-000000000006') then raise exception 'no Z without approval'; end if;
   z := public.close_day(ta, 112000, 12000, 'Wrong change', bo, '222200', 100000);
   if not (z->>'ok')::boolean or (z->>'z_no')::int <> 1 then raise exception 'Z1: %', z; end if;
-  select * into zr from public.z_reports where id = (z->>'z_id')::uuid;
+  select * into zr from t.z_reports where id = (z->>'z_id')::uuid;
   if zr.opening_ore <> 100000 or zr.expected_ore <> 113000 or zr.counted_ore <> 112000 or zr.difference_ore <> -1000
      or zr.to_bank_ore <> 12000 or zr.next_opening_ore <> 100000 or zr.reason <> 'Wrong change'
      or zr.grand_sales_ore <> 29900 or zr.grand_refunds_ore <> 7000 or zr.closed_by <> ann or zr.approved_by <> bo
@@ -154,18 +154,18 @@ begin
   -- expected 1000 + 65 − 30 = 1035 kr; counted exactly → no reason needed
   z := public.close_day(ta, 103500, 3500, null, bo, '222200', null);
   if not (z->>'ok')::boolean or (z->>'z_no')::int <> 2 then raise exception 'Z2: %', z; end if;
-  select * into zr from public.z_reports where id = (z->>'z_id')::uuid;
+  select * into zr from t.z_reports where id = (z->>'z_id')::uuid;
   if zr.difference_ore <> 0 or zr.reason is not null or zr.opening_ore <> 100000 or zr.next_opening_ore <> 100000
      or (zr.report->'refunds'->>'total_ore')::int <> 3000 or (zr.report->'sales'->>'total_ore')::int <> 6500
      or zr.grand_sales_ore <> 36400 or zr.grand_refunds_ore <> 10000
-     or zr.prev_hash <> (select hash from public.z_reports where id = (select v from t.vars where k='z_z1')::uuid) then
+     or zr.prev_hash <> (select hash from t.z_reports where id = (select v from t.vars where k='z_z1')::uuid) then
     raise exception 'Z2 row wrong: %', row_to_json(zr);
   end if;
 
   -- Z3: nothing sold; over needs a reason too.
   perform t.expect_error(format('select public.close_day(%L, 100500, 0, null, %L, %L, null)', ta, bo, '222200'), 'why the cash is over');
   z := public.close_day(ta, 100000, 0, null, bo, '222200', null);
-  select * into zr from public.z_reports where id = (z->>'z_id')::uuid;
+  select * into zr from t.z_reports where id = (z->>'z_id')::uuid;
   if zr.z_no <> 3 or zr.to_seq <> zr.from_seq - 1 or (zr.report->'sales'->>'count')::int <> 0 then raise exception 'empty Z3: %', row_to_json(zr); end if;
 
   if t.store_seqs_once() <> 0 then raise exception 'every finished sale must be on exactly one Z'; end if;

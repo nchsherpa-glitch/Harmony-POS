@@ -18,7 +18,8 @@ create view t.sale_lines as select * from public.sale_lines;
 create view t.payments as select * from public.payments;
 create view t.sale_discounts as select * from public.sale_discounts;
 create view t.refunds as select * from public.refunds;
-grant select on t.sales, t.sale_lines, t.payments, t.sale_discounts, t.refunds to authenticated, anon;
+create view t.z_reports as select * from public.z_reports;
+grant select on t.sales, t.sale_lines, t.payments, t.sale_discounts, t.refunds, t.z_reports to authenticated, anon;
 grant execute on function t.expect_error(text, text) to authenticated, anon;
 -- Opens the back office for the current account, as a manager/owner code would (open_back_office).
 -- The unlock names an active staff member of that role (or any manager/owner); call again after adding staff.

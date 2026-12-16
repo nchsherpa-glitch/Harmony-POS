@@ -221,7 +221,7 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
 
   async function showZ(zId: string, notice: string) {
     let z: ZReport
-    try { z = await api.getZ(zId) } catch (e) { return problem(e) }
+    try { z = await api.getTillZ(token, zId) } catch (e) { return problem(e) }
     const root = mount(`
       <div class="receipt-page">
         <div class="paid-banner no-print"><div>${esc(notice)}</div></div>
