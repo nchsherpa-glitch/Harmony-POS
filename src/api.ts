@@ -1,4 +1,5 @@
 // The ONLY file that talks to Supabase.
+import type { Ingredient, RecipeLine } from './cost'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { readConfig } from './config'
 import type { MemberRole } from './logic'
@@ -42,6 +43,13 @@ export interface ItemDraft {
   group_ids: string[]; slots: { name: string; options: { item_id: string; price_ore: number }[] }[]
   /** Leave out to keep what is there (meal deals have none). */
   ingredients?: string
+  /** Ingredient lines: with lines they make the recipe text; [] removes them and the typed text is used. */
+  recipe?: RecipeLine[]
+}
+export interface CostReport {
+  from: string; to: string; net_ex_vat_ore: number; cost_ore: number; gross_profit_ore: number; missing_lines: number
+  days: { business_day: string; net_ex_vat_ore: number; cost_ore: number }[]
+  items: { name: string; qty: number; cost_ore: number; missing: boolean }[]
 }
 export interface ExtraDraft { id: string | null; name: string; price_ore: number; active: boolean }
 
@@ -280,11 +288,57 @@ export function makeApi(db: SupabaseClient) {
         p_slots: d.kind === 'meal' ? d.slots.map((s) => ({ name: s.name.trim(), options: s.options })) : null,
       })
       if (error) throw plain(error)
-      if (d.ingredients !== undefined) {
+      if (d.recipe !== undefined) {
+        const r = await db.rpc('set_item_recipe', { p_store: storeId, p_item: data as string, p_lines: d.recipe })
+        if (r.error) throw plain(r.error)
+      }
+      if (d.ingredients !== undefined && !d.recipe?.length) {
         const r = await db.rpc('set_item_ingredients', { p_store: storeId, p_item: data as string, p_text: d.ingredients.trim() })
         if (r.error) throw plain(r.error)
       }
       return data as string
+    },
+    // ---------------- Ingredients and food cost (back office only) ----------------
+    async listIngredients(storeId: string): Promise<Ingredient[]> {
+      const { data, error } = await db.from('ingredients').select('id, name, unit, pack_qty, pack_price_ore, active')
+        .eq('store_id', storeId).order('name')
+      if (error) throw plain(error)
+      return ((data ?? []) as any[]).map((i) => ({ ...i, pack_qty: Number(i.pack_qty) })) as Ingredient[]
+    },
+    async saveIngredient(storeId: string, i: Omit<Ingredient, 'id'> & { id: string | null }): Promise<string> {
+      const { data, error } = await db.rpc('save_ingredient', { p_store: storeId, p_id: i.id, p_name: i.name.trim(), p_unit: i.unit,
+        p_pack_qty: i.pack_qty, p_pack_price_ore: i.pack_price_ore, p_active: i.active })
+      if (error) throw plain(error)
+      return data as string
+    },
+    async deleteIngredient(storeId: string, id: string) {
+      const { error } = await db.rpc('delete_ingredient', { p_store: storeId, p_id: id })
+      if (error) throw plain(error)
+    },
+    async listRecipes(storeId: string): Promise<{ items: Record<string, RecipeLine[]>; modifiers: Record<string, RecipeLine[]> }> {
+      const [a, b] = await Promise.all([
+        db.from('item_ingredients').select('item_id, ingredient_id, qty, sort').eq('store_id', storeId).order('sort'),
+        db.from('modifier_ingredients').select('modifier_id, ingredient_id, qty, sort').eq('store_id', storeId).order('sort'),
+      ])
+      if (a.error) throw plain(a.error)
+      if (b.error) throw plain(b.error)
+      const group = (rows: any[], key: string) => rows.reduce<Record<string, RecipeLine[]>>((m, r) => {
+        (m[r[key]] ??= []).push({ ingredient_id: r.ingredient_id, qty: Number(r.qty) }); return m
+      }, {})
+      return { items: group(a.data ?? [], 'item_id'), modifiers: group(b.data ?? [], 'modifier_id') }
+    },
+    async setItemRecipe(storeId: string, itemId: string, lines: RecipeLine[]) {
+      const { error } = await db.rpc('set_item_recipe', { p_store: storeId, p_item: itemId, p_lines: lines })
+      if (error) throw plain(error)
+    },
+    async setModifierRecipe(storeId: string, modifierId: string, lines: RecipeLine[]) {
+      const { error } = await db.rpc('set_modifier_recipe', { p_store: storeId, p_modifier: modifierId, p_lines: lines })
+      if (error) throw plain(error)
+    },
+    async costReport(storeId: string, from: string, to: string): Promise<CostReport> {
+      const { data, error } = await db.rpc('cost_report', { p_store: storeId, p_from: from, p_to: to })
+      if (error) throw plain(error)
+      return data as CostReport
     },
     async setItemActive(storeId: string, itemId: string, active: boolean) {
       const { error } = await db.rpc('set_item_active', { p_store: storeId, p_item: itemId, p_active: active })
