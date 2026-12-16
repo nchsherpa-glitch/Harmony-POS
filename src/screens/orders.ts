@@ -2,7 +2,7 @@ import { SessionExpired, type Api, type Membership, type OrderRow, type RefundIn
 import { approvers as approversOf, can } from '../perms'
 import { pinResultMessage } from '../logic'
 import { formatKr } from '../money'
-import { businessDay, refundableLines, refundTotal, refundGoesBack, type GiftPaid, type GoesBack } from '../refund'
+import { businessDay, refundBlocked, refundableLines, refundTotal, refundGoesBack, type GiftPaid, type GoesBack } from '../refund'
 import { giftCardLabel } from '../giftcard'
 import { esc, mount, showMessage } from '../ui'
 import { receiptHtml } from './receipt'
@@ -78,8 +78,9 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
               <td>${time(r.finished_at ?? r.created_at)}</td>
               <td>${r.kind === 'refund' ? `<span class="tag refund">Refund${byId.get(r.refers_to ?? '') ? ` of #${byId.get(r.refers_to!)!.order_no}` : ''}</span>`
                 : r.status === 'cancelled' ? '<span class="tag">Cancelled</span>' : r.status === 'pending' ? '<span class="tag">Not paid</span>'
+                : r.channel === 'online' ? `<span class="tag online">ONLINE</span> ${esc(r.customer_name ?? '')}`
                 : r.dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</td>
-              <td>${r.methods.map((x) => (x === 'card' ? 'Card' : x === 'giftcard' ? 'Gift card' : 'Cash')).join(' + ')}</td>
+              <td>${r.methods.map((x) => (x === 'card' ? 'Card' : x === 'giftcard' ? 'Gift card' : x === 'online' ? 'Online' : 'Cash')).join(' + ')}</td>
               <td style="text-align:right">${r.kind === 'refund' ? '−' : ''}${formatKr(r.total_ore)}</td>
             </tr>`).join('') || `<tr><td colspan="5" class="hint">No orders${search ? ' with that number' : ' on this day'}.</td></tr>`}
           </tbody>
@@ -110,7 +111,8 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
       }
     } catch (e) { return problem(e) }
     const items = sale.kind === 'sale' ? refundableLines(sale.lines, refunds) : []
-    const canRefund = sale.kind === 'sale' && sale.status === 'paid' && items.some((i) => i.left > 0)
+    const blocked = sale.kind === 'sale' && sale.status === 'paid' ? refundBlocked(sale) : null
+    const canRefund = !blocked && sale.kind === 'sale' && sale.status === 'paid' && items.some((i) => i.left > 0)
     const info = sale.kind === 'refund' ? refunds[0] : null
     const root = mount(`
       <div class="receipt-page">
@@ -127,6 +129,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
           <button class="secondary" id="print">Print receipt</button>
           ${canRefund ? '<button class="primary" id="refund" style="margin-top:0">Refund…</button>' : ''}
         </div>
+        ${blocked ? `<p class="hint no-print" id="refund-blocked">${esc(blocked)}</p>` : ''}
       </div>`)
     root.querySelector('#list')!.addEventListener('click', () => list())
     root.querySelector('#print')!.addEventListener('click', () => window.print())

@@ -1,5 +1,5 @@
 import type { Api, HistoryFilters, HistoryResult, HistoryRow, Membership, Staff, StoreSettings } from '../api'
-import { historyCsv, lastDays } from '../history'
+import { historyCsv, lastDays, whereFilter } from '../history'
 import { formatKr } from '../money'
 import { busy, esc, mount, showMessage } from '../ui'
 import { receiptHtml } from './receipt'
@@ -30,7 +30,7 @@ export async function historyScreen(api: Api, m: Membership) {
     const f: HistoryFilters = {}
     if (v('h-staff')) f.staff_id = v('h-staff')
     if (v('h-method')) f.method = v('h-method') as HistoryFilters['method']
-    if (v('h-dine')) f.dine = v('h-dine') as HistoryFilters['dine']
+    Object.assign(f, whereFilter(v('h-dine')))
     if (v('h-kind')) f.kind = v('h-kind') as HistoryFilters['kind']
     const no = v('h-order').trim()
     if (no) {
@@ -53,8 +53,8 @@ export async function historyScreen(api: Api, m: Membership) {
           <label>From <input type="date" id="h-from" value="${esc(from)}" /></label>
           <label>To <input type="date" id="h-to" value="${esc(to)}" /></label>
           <label>Staff ${sel('h-staff', [['', 'Everyone'], ...staff.map((s) => [s.id, s.display_name] as [string, string])], filters.staff_id)}</label>
-          <label>Paid by ${sel('h-method', [['', 'Any payment'], ['cash', 'Cash'], ['card', 'Card'], ['giftcard', 'Gift card']], filters.method)}</label>
-          <label>Where ${sel('h-dine', [['', 'Eat in and takeaway'], ['eat_in', 'Eat in'], ['takeaway', 'Takeaway']], filters.dine)}</label>
+          <label>Paid by ${sel('h-method', [['', 'Any payment'], ['cash', 'Cash'], ['card', 'Card'], ['giftcard', 'Gift card'], ['online', 'Online']], filters.method)}</label>
+          <label>Where ${sel('h-dine', [['', 'Eat in and takeaway'], ['eat_in', 'Eat in'], ['takeaway', 'Takeaway'], ['online', 'Online orders']], filters.channel === 'online' ? 'online' : filters.dine)}</label>
           <label>Show ${sel('h-kind', [['', 'Sales and refunds'], ['sale', 'Sales'], ['refund', 'Refunds']], filters.kind)}</label>
           <label>Order no. <input id="h-order" inputmode="numeric" value="${filters.order_no ?? ''}" placeholder="e.g. 12" /></label>
           <div class="h-buttons"><button class="primary" type="button" id="h-show">Show</button>
@@ -105,7 +105,7 @@ export async function historyScreen(api: Api, m: Membership) {
           <tr data-id="${esc(x.id)}" class="${x.kind === 'refund' ? 'refund' : ''}">
             <td>${esc(day(x.business_day))}</td><td>${esc(time(x.finished_at))}</td>
             <td><b>#${x.order_no}</b>${x.kind === 'refund' ? ` <span class="tag refund">refund of #${x.original_order_no ?? '?'}</span>` : ''}</td>
-            <td>${esc(x.staff_name ?? '')}</td><td class="h-sum">${esc(x.summary ?? '')}</td>
+            <td>${esc(x.channel === 'online' ? `Online: ${x.customer_name ?? ''}` : x.staff_name ?? '')}</td><td class="h-sum">${esc(x.summary ?? '')}</td>
             <td class="num">${money(x.total_ore)}</td>
             <td class="num">${money(x.cost_ore)}${x.missing ? ' <span class="warn-text">no cost</span>' : ''}</td>
             <td class="num">${money(x.profit_ore)}</td>

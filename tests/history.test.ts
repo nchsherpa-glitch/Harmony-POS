@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { historyCsv, lastDays } from '../src/history'
+import { historyCsv, lastDays, whereFilter } from '../src/history'
 import type { HistoryRow } from '../src/api'
 
 const row = (o: Partial<HistoryRow>): HistoryRow => ({
@@ -33,5 +33,18 @@ describe('lastDays', () => {
   it('counts back including today', () => {
     expect(lastDays('2026-12-16', 7)).toEqual({ from: '2026-12-10', to: '2026-12-16' })
     expect(lastDays('2026-03-02', 7)).toEqual({ from: '2026-02-24', to: '2026-03-02' })
+  })
+})
+
+describe('the Where filter', () => {
+  it('asks for online orders by channel, eat in and takeaway by where they eat', () => {
+    expect(whereFilter('online')).toEqual({ channel: 'online' })
+    expect(whereFilter('eat_in')).toEqual({ dine: 'eat_in' })
+    expect(whereFilter('takeaway')).toEqual({ dine: 'takeaway' })
+    expect(whereFilter('')).toEqual({})
+  })
+  it('names the customer of an online order where the staff member would be', () => {
+    const [, l] = historyCsv([row({ staff_name: null, channel: 'online', customer_name: 'Anna' })]).split('\r\n')
+    expect(l.split(';')[4]).toBe('Online: Anna')
   })
 })

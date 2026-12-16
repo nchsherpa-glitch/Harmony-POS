@@ -33,10 +33,24 @@ export async function settingsScreen(api: Api, m: Membership) {
       </div>
       <p class="muted">Currency ${esc(s.currency ?? 'DKK')} · time zone ${esc(s.timezone ?? 'Europe/Copenhagen')}</p>
       <button class="primary" id="save">Save settings</button>
-      <div class="msg hidden" role="alert"></div>
+      <div class="msg hidden" role="alert" id="s-msg"></div>
+      <h2>Online orders</h2>
+      <p class="hint">The most online orders the kitchen takes for each 15 minutes of pickup time. Pausing and delaying is done on the kitchen screen.</p>
+      <div class="row" style="align-items:flex-end">
+        <div><label for="s-slot">Online orders per 15 minutes</label><input id="s-slot" type="number" min="1" max="20" step="1" inputmode="numeric" value="${s.online_slot_max}" /></div>
+        <div><button class="secondary" id="s-slot-save">Save</button></div>
+      </div>
+      <div class="msg hidden" role="alert" id="slot-msg"></div>
     </div>`
   const v = (id: string) => box.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!.value
-  const msg = box.querySelector('.msg')
+  const msg = box.querySelector('#s-msg')
+  const slotBtn = box.querySelector<HTMLButtonElement>('#s-slot-save')!, slotMsg = box.querySelector('#slot-msg')
+  slotBtn.addEventListener('click', () => busy(slotBtn, slotMsg, async () => {
+    const n = Number(v('s-slot'))
+    if (!Number.isInteger(n) || n < 1 || n > 20) throw new Error('Choose 1 to 20 orders.')
+    await api.setOnlineSlotMax(m.store_id, n)
+    showMessage(slotMsg, `Saved: at most ${n} online orders per 15 minutes.`, 'ok')
+  }))
   const btn = box.querySelector<HTMLButtonElement>('#save')!
   btn.addEventListener('click', () => busy(btn, msg, async () => {
     const tax = Number(v('s-tax').trim().replace(',', '.'))

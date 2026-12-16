@@ -52,6 +52,7 @@ export function reportHtml(v: ReportView, storeName: string, settings: StoreSett
       ${line('Cash in', m.cash_in_ore)}${line('Cash out (refunds)', minus(m.cash_out_ore))}
       ${line('Card in', m.card_in_ore)}${line('Card out (refunds)', minus(m.card_out_ore))}
       ${anyGift ? `${line('Gift card in', gin)}${line('Gift card out (refunds)', minus(gout))}` : ''}
+      ${(m.online_in_ore ?? 0) + (m.online_out_ore ?? 0) > 0 ? `${line('Online in', m.online_in_ore ?? 0)}${line('Online out (refunds)', minus(m.online_out_ore ?? 0))}` : ''}
       ${line('Net cash', m.cash_in_ore - m.cash_out_ore)}${line('Net card', m.card_in_ore - m.card_out_ore)}
       ${anyGift && g ? `<hr /><b>Gift cards (no moms)</b>
         ${line(`Sold (${g.sold_count})`, g.sold_ore)}${line(`Refunded (${g.refunded_count})`, minus(g.refunded_ore))}

@@ -81,3 +81,8 @@ export function businessDay(nowMs: number, closeHour = 4): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Copenhagen', year: 'numeric', month: '2-digit', day: '2-digit' })
     .format(new Date(nowMs - closeHour * 3600000))
 }
+
+/** Why an order can't be refunded at the till, or null. Online orders: the money goes back through the app's payment company. */
+export function refundBlocked(sale: { channel?: 'till' | 'online' }): string | null {
+  return sale.channel === 'online' ? "Online orders are refunded through the app's payment company — coming with the app." : null
+}

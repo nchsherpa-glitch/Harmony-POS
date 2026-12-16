@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { businessDay, refundableLines, refundTotal, refundGoesBack } from '../src/refund'
+import { businessDay, refundBlocked, refundableLines, refundTotal, refundGoesBack } from '../src/refund'
 import type { SaleLine } from '../src/api'
 
 const L = (line_no: number, parent_line_no: number | null, line_type: SaleLine['line_type'], name: string, qty: number, unit: number, slot_name: string | null = null): SaleLine =>
@@ -82,5 +82,13 @@ describe('gift cards in refunds', () => {
   })
   it('a refunded gift card goes back by the chosen way, never onto a card', () => {
     expect(refundGoesBack(20000, 20000, [{ card_id: 'a', last4: 'AAAA', paid_ore: 3000, returned_ore: 0 }], 'cash')).toEqual([{ method: 'cash', amount_ore: 20000 }])
+  })
+})
+
+describe('refundBlocked', () => {
+  it('stops online orders at the till: their money goes back through the app', () => {
+    expect(refundBlocked({ channel: 'online' })).toBe("Online orders are refunded through the app's payment company — coming with the app.")
+    expect(refundBlocked({ channel: 'till' })).toBeNull()
+    expect(refundBlocked({})).toBeNull()
   })
 })

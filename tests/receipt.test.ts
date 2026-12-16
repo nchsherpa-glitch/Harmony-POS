@@ -51,3 +51,15 @@ describe('receipt with leave-outs', () => {
     expect(t).not.toMatch(/No Onion 0,00/)
   })
 })
+
+describe('receipt for an online order', () => {
+  it('says it was paid online, for whom and when it is picked up', () => {
+    const sale = { ...base, dine: 'takeaway' as const, staff_id: null as unknown as string, channel: 'online' as const,
+      customer_name: 'Anna', pickup_at: '2026-12-16T17:30:00Z',
+      payments: [{ method: 'online' as const, amount_ore: 14400, tendered_ore: null, change_ore: null, external_ref: 'pay_1' }] }
+    const t = text(receiptHtml(sale as SaleRecord, 'KTM', '', settings))
+    expect(t).toContain('Paid online')
+    expect(t).toContain('Online order for Anna')
+    expect(t).not.toContain('Cash given')
+  })
+})

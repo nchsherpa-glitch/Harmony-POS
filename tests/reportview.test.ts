@@ -52,3 +52,15 @@ describe('report gift cards section', () => {
       methods: { ...report.methods, giftcard_in_ore: 0, giftcard_out_ore: 0 } })).not.toMatch(/Gift card/)
   })
 })
+
+describe('online payments on the X and Z report', () => {
+  it('shows online money on its own lines when there was any', () => {
+    const t = view({ ...report, methods: { ...report.methods, online_in_ore: 12900, online_out_ore: 0 } })
+    expect(t).toMatch(/Online in 129,00/)
+    expect(t).toMatch(/Online out \(refunds\)/)
+  })
+  it('leaves them out otherwise', () => {
+    expect(view({ ...report, methods: { ...report.methods, online_in_ore: 0, online_out_ore: 0 } })).not.toContain('Online')
+    expect(view(report)).not.toContain('Online')
+  })
+})

@@ -62,7 +62,9 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
       <div class="r-order">#${sale.order_no}</div>
       ${isRefund && refundOf ? `<div class="r-center">for order #${refundOf.order_no} of ${esc(refundOf.business_day)}</div>` : ''}
       <div class="r-center">${sale.dine === 'eat_in' ? 'Eat in' : 'Takeaway'}</div>
-      <div class="r-meta"><span>${esc(when(sale.finished_at ?? sale.created_at))}</span><span>Served by ${esc(staffName)}</span></div>
+      <div class="r-meta"><span>${esc(when(sale.finished_at ?? sale.created_at))}</span><span>${sale.channel === 'online'
+        ? `Online order for ${esc(sale.customer_name ?? '')}` : `Served by ${esc(staffName)}`}</span></div>
+      ${sale.channel === 'online' && sale.pickup_at ? `<div class="r-center">Pickup ${esc(when(sale.pickup_at))}</div>` : ''}
       <hr />
       ${food.map((l) => lineHtml(l, 0)).join('')}
       ${gifts.length ? `<div class="r-sub">Gift cards (no moms)</div>${gifts.map((l) => lineHtml(l, 0)).join('')}` : ''}
@@ -77,6 +79,7 @@ export function receiptHtml(sale: SaleRecord, storeName: string, staffName: stri
       ${sale.payments.filter((p) => p.method === 'card').map((p) => `<div class="r-line"><span>${isRefund ? 'Back to card' : 'Card'}</span><span>${formatKr(p.amount_ore)}</span></div>
         ${p.external_ref ? `<div class="r-line r-small"><span>SumUp ref. ${esc(p.external_ref)}</span><span></span></div>` : ''}`).join('')}
       ${giftPays}
+      ${sale.payments.filter((p) => p.method === 'online').map((p) => `<div class="r-line"><span>${isRefund ? 'Back online' : 'Paid online'}</span><span>${formatKr(p.amount_ore)}</span></div>`).join('')}
       ${sale.status !== 'paid' ? `<div class="r-center r-warn">${sale.status === 'cancelled' ? 'CANCELLED — NOT PAID' : 'NOT PAID'}</div>` : ''}
       <hr />
       ${settings.receipt_footer ? `<div class="r-center r-pre">${esc(settings.receipt_footer)}</div>` : ''}

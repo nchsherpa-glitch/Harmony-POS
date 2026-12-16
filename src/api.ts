@@ -80,6 +80,8 @@ export interface StaffSession { ok: boolean; token: string | null; member_id: st
 export interface StoreSettings {
   tax_rate: number; currency: string | null; receipt_header: string | null; receipt_footer: string | null
   address: string | null; cvr: string | null; phone: string | null; business_day_close: string; timezone: string | null
+  /** Most online orders per 15-minute pickup slot. */
+  online_slot_max: number
 }
 export interface SettingsDraft {
   name: string; address: string; cvr: string; phone: string; header: string; footer: string; tax_rate: number; day_close: string
@@ -104,7 +106,7 @@ export interface SaleLine {
   discount_ore?: number
 }
 export interface Payment {
-  method: 'cash' | 'card' | 'giftcard'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null
+  method: 'cash' | 'card' | 'giftcard' | 'online'; amount_ore: number; tendered_ore: number | null; change_ore: number | null; external_ref: string | null
   /** Gift card payments only: the card's last 4 letters and what is on it now. */
   last4?: string; balance_ore?: number
 }
@@ -126,6 +128,8 @@ export interface SaleRecord {
   id: string; order_no: number; business_day: string; dine: 'eat_in' | 'takeaway'; status: string
   kind: 'sale' | 'refund'; refers_to: string | null
   total_ore: number; vat_rate: number; vat_ore: number; created_at: string; finished_at: string | null; staff_id: string
+  /** 'online' for an order paid in the app (no staff member; the customer's name and a pickup time instead). */
+  channel?: 'till' | 'online'; customer_name?: string | null; pickup_at?: string | null
   lines: SaleLine[]; payments: Payment[]; discounts: SaleDiscount[]
   /** Gift cards sold in this order (only the last 4 letters; the code itself comes from giftCardCodesForSale). */
   sold_cards?: { id: string; code_last4: string; sold_line_no: number; value_ore: number; valid_until: string; used: boolean }[]
@@ -137,11 +141,12 @@ export interface CardStarted { attempt_id: string; status: CardState; message: s
 export interface CardChecked { status: CardState; sale_id: string; transaction_code?: string | null; mismatch?: boolean }
 export interface OpenCardAttempt { id: string; sale_id: string; amount_ore: number; created_at: string; order_no: number }
 
-export interface HistoryFilters { staff_id?: string; method?: 'cash' | 'card' | 'giftcard'; dine?: 'eat_in' | 'takeaway'; kind?: 'sale' | 'refund'; order_no?: number }
+export interface HistoryFilters { staff_id?: string; method?: 'cash' | 'card' | 'giftcard' | 'online'; dine?: 'eat_in' | 'takeaway'; channel?: 'till' | 'online'; kind?: 'sale' | 'refund'; order_no?: number }
 export interface HistoryRow {
   id: string; business_day: string; order_no: number; finished_at: string | null; kind: 'sale' | 'refund'; refers_to: string | null
   original_order_no: number | null; original_business_day: string | null; staff_name: string | null; summary: string | null
   total_ore: number; net_ex_vat_ore: number; cost_ore: number; profit_ore: number; missing: number
+  channel?: 'till' | 'online'; customer_name?: string | null
 }
 export interface HistoryResult {
   totals: { orders: number; net_ex_vat_ore: number; cost_ore: number; profit_ore: number; missing_lines: number }
@@ -150,7 +155,8 @@ export interface HistoryResult {
 export interface OrderRow {
   id: string; order_no: number; business_day: string; kind: 'sale' | 'refund'; refers_to: string | null
   dine: 'eat_in' | 'takeaway'; status: 'pending' | 'paid' | 'cancelled'; total_ore: number; created_at: string; finished_at: string | null
-  methods: ('cash' | 'card' | 'giftcard')[]
+  methods: ('cash' | 'card' | 'giftcard' | 'online')[]
+  channel?: 'till' | 'online'; customer_name?: string | null; pickup_at?: string | null
 }
 export interface RefundInfo {
   sale_id: string; original_sale_id: string; reason: string; approved_by: string
@@ -168,7 +174,8 @@ export interface PeriodReport {
   refunds: { count: number; total_ore: number; vat_ore: number }
   net_ore: number
   vat: { rate: number; sales_vat_ore: number; refund_vat_ore: number; net_vat_ore: number; net_ex_vat_ore: number }[]
-  methods: { cash_in_ore: number; cash_out_ore: number; card_in_ore: number; card_out_ore: number; giftcard_in_ore?: number; giftcard_out_ore?: number }
+  methods: { cash_in_ore: number; cash_out_ore: number; card_in_ore: number; card_out_ore: number; giftcard_in_ore?: number; giftcard_out_ore?: number
+    online_in_ore?: number; online_out_ore?: number }
   dine: { eat_in_ore: number; takeaway_ore: number }
   staff: { staff_id: string; name: string; sales_count: number; sales_ore: number; refunds_count: number; refunds_ore: number }[]
   items: { name: string; line_type: 'item' | 'meal' | 'choice' | 'extra'; qty: number; amount_ore: number }[]
@@ -463,7 +470,7 @@ export function makeApi(db: SupabaseClient) {
     },
     async getSettings(storeId: string): Promise<StoreSettings> {
       const { data, error } = await db.from('settings')
-        .select('tax_rate, currency, receipt_header, receipt_footer, address, cvr, phone, business_day_close, timezone')
+        .select('tax_rate, currency, receipt_header, receipt_footer, address, cvr, phone, business_day_close, timezone, online_slot_max')
         .eq('store_id', storeId).limit(1)
       if (error) throw plain(error)
       const row = (data?.[0] ?? {}) as any
@@ -471,6 +478,7 @@ export function makeApi(db: SupabaseClient) {
         tax_rate: Number(row.tax_rate ?? 0), currency: row.currency ?? null, receipt_header: row.receipt_header ?? null,
         receipt_footer: row.receipt_footer ?? null, address: row.address ?? null, cvr: row.cvr ?? null, phone: row.phone ?? null,
         business_day_close: String(row.business_day_close ?? '04:00').slice(0, 5), timezone: row.timezone ?? null,
+        online_slot_max: Number(row.online_slot_max ?? 3),
       }
     },
     /** Owner only (checked by the database). */

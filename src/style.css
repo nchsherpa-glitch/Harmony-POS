@@ -540,3 +540,4 @@ table.roles-grid { width: auto; min-width: 100%; }
 .k-pickup { font-weight: 700; color: var(--ink); }
 .k-starts { font-weight: 700; color: var(--muted); margin: 4px 0; }
 .ticket.soon { border-style: dashed; border-color: var(--panel-muted); background: var(--tint); }
+.tag.online { background: var(--ember); color: #fff; font-weight: 800; letter-spacing: .06em; }
