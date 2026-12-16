@@ -1,3 +1,4 @@
+import { COLOURS } from '../tileColour'
 import type { Api, Category, ExtraDraft, ExtrasGroup, ItemDraft, Membership, Menu, MenuItem } from '../api'
 import { formatKr, krInput, parseKr } from '../money'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
@@ -114,6 +115,28 @@ export async function menuScreen(api: Api, m: Membership) {
       }))
   }
 
+  // ---------------- Button colour swatches ----------------
+  function swatchRow(id: string, current: string | null | undefined, firstLabel: string): string {
+    const cur = current ?? ''
+    const sw = (key: string, name: string, style: string) =>
+      `<button type="button" class="swatch ${key === cur ? 'on' : ''} ${key ? '' : 'auto'}" data-colour="${key}" title="${name}" aria-label="${name}" aria-pressed="${key === cur}" ${style}></button>`
+    return `<label>Button colour on the till</label>
+      <div class="swatches" id="${id}" role="group" aria-label="Button colour">
+        ${sw('', firstLabel, '')}${COLOURS.map((c) => sw(c.key, c.name, `style="background:${c.hex}"`)).join('')}
+      </div>`
+  }
+  function wireSwatches(form: HTMLElement, id: string) {
+    const row = form.querySelector(`#${id}`)!
+    row.querySelectorAll<HTMLButtonElement>('.swatch').forEach((b) => b.addEventListener('click', () => {
+      row.querySelectorAll<HTMLButtonElement>('.swatch').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)) })
+    }))
+  }
+  /** The picked colour, or undefined when it is the same as before (nothing to save). */
+  function readSwatch(form: HTMLElement, id: string, before: string | null | undefined): string | null | undefined {
+    const key = form.querySelector<HTMLElement>(`#${id} .swatch.on`)?.dataset.colour || null
+    return key === (before ?? null) ? undefined : key
+  }
+
   // ---------------- Category form ----------------
   function categoryForm(c: Category | null) {
     const root = mount(`
@@ -123,12 +146,14 @@ export async function menuScreen(api: Api, m: Membership) {
         <input id="c-name" maxlength="40" value="${esc(c?.name ?? '')}" placeholder="e.g. Burgers" />
         <label for="c-sort">Position (lower comes first)</label>
         <input id="c-sort" inputmode="numeric" value="${c?.sort ?? menu.categories.length + 1}" />
+        ${swatchRow('c-colours', c?.colour, 'Automatic')}
         <label class="check"><input type="checkbox" id="c-active" ${c?.active === false ? '' : 'checked'} /> Show on the till</label>
         <button class="primary" type="submit">Save</button>
         <button class="link" type="button" id="cancel">Cancel</button>
         <div class="msg hidden" role="alert"></div>
       </form>`)
     const form = root.querySelector<HTMLFormElement>('#cat-form')!
+    wireSwatches(form, 'c-colours')
     root.querySelector('#cancel')!.addEventListener('click', () => overview())
     form.addEventListener('submit', (ev) => {
       ev.preventDefault()
@@ -137,6 +162,7 @@ export async function menuScreen(api: Api, m: Membership) {
         if (!name.trim()) throw new Error('Please type a name.')
         const id = await api.saveCategory(m.store_id, {
           id: c?.id ?? null, name, sort: Number(val(form, '#c-sort')) || 0, active: checked(form, '#c-active'),
+          colour: readSwatch(form, 'c-colours', c?.colour),
         })
         currentCat = id
         await reload(`Saved ${name.trim()}.`)
@@ -285,12 +311,14 @@ export async function menuScreen(api: Api, m: Membership) {
         <p class="hint">Staff go through these steps in order. Tick what can be chosen at each step, and add a surcharge if needed (e.g. large fries +5).</p>
         <div id="steps"></div>
         <button class="link" type="button" id="add-step">+ Add a step</button>`}
+        ${swatchRow('i-colours', item?.colour, 'Same as category')}
         <label class="check"><input type="checkbox" id="i-active" ${item?.active === false ? '' : 'checked'} /> Available (untick for sold out)</label>
         <button class="primary" type="submit">Save</button>
         <button class="link" type="button" id="cancel">Cancel</button>
         <div class="msg hidden" role="alert"></div>
       </form>`)
     const form = root.querySelector<HTMLFormElement>('#item-form')!
+    wireSwatches(form, 'i-colours')
     const stepsEl = form.querySelector('#steps')
     const recipeEl = form.querySelector<HTMLElement>('#recipe')
     const showCost = () => {
@@ -365,7 +393,7 @@ export async function menuScreen(api: Api, m: Membership) {
           id: item?.id ?? null, category_id: catId, name, kind, price_ore: price,
           active: checked(form, '#i-active'), sort: Number(val(form, '#i-sort')) || 0,
           group_ids: [...form.querySelectorAll<HTMLInputElement>('.i-group:checked')].map((c) => c.value),
-          slots,
+          slots, colour: readSwatch(form, 'i-colours', item?.colour),
           ...(isMeal ? {} : { ingredients: val(form, '#i-ingredients'), recipe }),
         })
         currentCat = catId

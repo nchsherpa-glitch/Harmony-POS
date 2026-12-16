@@ -1,3 +1,4 @@
+import { tileClass } from '../tileColour'
 import { recipeList } from '../recipe'
 import { menuSections } from '../menuSections'
 import { buildView, guestMenu, thanksView, welcomeView, type PayState } from '../display'
@@ -119,7 +120,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
           ${menuSections(menu.items, visibleCats).map((sec) => `<section class="menu-sec" id="sec-${esc(sec.cat_id)}" data-sec="${esc(sec.cat_id)}">
             <h3>${esc(sec.name)}</h3>
             <div class="item-grid">
-              ${sec.items.map((i) => `<button class="item-btn shade-${sec.shade} ${i.active ? '' : 'soldout'}" data-item="${esc(i.id)}" ${i.active ? '' : 'disabled'}>
+              ${sec.items.map((i) => `<button class="item-btn ${tileClass(i.colour, sec.colour, sec.shade)} ${i.active ? '' : 'soldout'}" data-item="${esc(i.id)}" ${i.active ? '' : 'disabled'}>
                   <span class="item-name">${esc(i.name)}</span>
                   <span class="item-price">${i.active ? formatKr(i.price_ore) : 'Sold out'}</span>
                 </button>`).join('')}

@@ -361,6 +361,18 @@ body:has(.sell) .menu-panel .item-btn .item-price { color: var(--snow); opacity:
 .shade-3 { background: #3b7be0 !important; }
 .shade-4 { background: #0b1a33 !important; border-color: var(--lime) !important; }
 body:has(.sell) .menu-panel .item-btn.shade-4 .item-price { color: var(--lime); }
+/* Owner-picked button colours (Back office → Menu). Sold out below still wins. */
+.tile-cobalt { background: #0047ab !important; }
+.tile-navy { background: #0b1a33 !important; }
+.tile-lime { background: #b0ff1a !important; }
+.tile-red { background: #c62828 !important; }
+.tile-orange { background: #f57c00 !important; }
+.tile-green { background: #2e7d32 !important; }
+.tile-purple { background: #6a1b9a !important; }
+.tile-grey { background: #546e7a !important; }
+body:has(.sell) .menu-panel .item-btn.tile-lime:not(.soldout), body:has(.sell) .menu-panel .item-btn.tile-orange:not(.soldout) { color: var(--ink); }
+body:has(.sell) .menu-panel .item-btn.tile-lime:not(.soldout) .item-price, body:has(.sell) .menu-panel .item-btn.tile-orange:not(.soldout) .item-price { color: var(--ink); }
+body:has(.sell) .menu-panel .item-btn.tile-lime:hover:not(:disabled) { border-color: var(--cobalt); }
 body:has(.sell) .menu-panel .item-btn:hover:not(:disabled) { border-color: var(--lime); }
 body:has(.sell) .menu-panel .item-btn.soldout { background: #2a3550 !important; border-color: transparent !important; opacity: .6; }
 body:has(.sell) .menu-panel .item-btn.soldout .item-price { color: #ffb3b3; }
@@ -460,3 +472,10 @@ body.cust main { max-width: none; margin: 0; padding: 0; height: 100vh; }
 .h-detail-cols { display: grid; grid-template-columns: auto minmax(260px, 1fr); gap: 18px; align-items: start; }
 ul.plain { list-style: none; padding: 0; margin: 0; }
 @media (max-width: 900px) { .h-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .h-detail-cols { grid-template-columns: 1fr; } }
+
+/* Colour swatches in Back office → Menu */
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 12px; }
+.swatch { width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; }
+.swatch.auto { background: linear-gradient(135deg, var(--cobalt) 0 50%, #3b7be0 50% 100%); }
+.swatch.on { outline: 3px solid var(--cobalt); outline-offset: 2px; border-color: var(--snow); }
+.swatch:focus-visible { outline: 3px solid var(--lime-dark); outline-offset: 2px; }
