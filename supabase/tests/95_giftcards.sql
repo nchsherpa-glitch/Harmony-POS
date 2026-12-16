@@ -421,3 +421,20 @@ begin
 end $$;
 reset role;
 
+
+-- An order that costs nothing (100 % discount) can't take a gift card: a plain message, not a database error.
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000095a';
+do $$ begin
+  perform t.unlock('95000000-0000-0000-0000-000000000095', 'manager');
+  insert into t.vars values ('g_free', public.save_discount('95000000-0000-0000-0000-000000000095', null, 'Free', 'percent', 100, 'order', true));
+end $$;
+set test.uid = '00000000-0000-0000-0000-00000000095b';
+do $$
+declare o uuid; code text := t.sell_card(1000);
+begin
+  o := (public.create_sale(t.gtok(), 'takeaway', jsonb_build_array(t.food('g_coke')),
+    jsonb_build_array(jsonb_build_object('source','preset','discount_id',t.v('g_free'))))->>'sale_id')::uuid;
+  perform t.expect_error(format('select public.pay_giftcard(%L, %L, %L)', t.gtok(), o, code), 'there is nothing left to pay');
+  perform public.cancel_sale(t.gtok(), o);
+end $$;
+reset role;

@@ -408,6 +408,7 @@ begin
   if exists (select 1 from public.sale_lines l where l.sale_id = p_sale and l.line_type = 'giftcard') then
     raise exception 'a gift card can''t be paid with a gift card';
   end if;
+  if private.still_to_pay(p_sale) <= 0 then raise exception 'there is nothing left to pay; take it as cash'; end if;
   c := private.find_gift_card(v_staff.store_id, p_code);
   if c.id is not null then
     perform 1 from public.gift_cards g where g.id = c.id for update;  -- one till at a time takes money from a card
