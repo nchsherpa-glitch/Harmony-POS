@@ -1,5 +1,5 @@
 import type { Api, Membership, StaffSession } from '../api'
-import { can, hasBackOffice, showsWelcome } from '../perms'
+import { hasBackOffice, opensKitchen, showsWelcome } from '../perms'
 import { codeResultMessage, isValidCode, isValidPin, pinResultMessage } from '../logic'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
@@ -199,7 +199,7 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
           <span class="role-tag">${esc(r.member_role)}</span>
         </div>
         <button class="primary" id="sell">Start selling</button>
-        ${can(r.member_perms, 'kitchen') ? '<button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>' : ''}
+        ${opensKitchen(r.member_perms) ? '<button class="secondary" style="width:100%;margin-top:12px" id="kitchen">Kitchen screen</button>' : ''}
         ${hasBackOffice(r.member_perms) ? '<button class="secondary" style="width:100%;margin-top:12px" id="manage">Back office</button>' : ''}
         ${accountCanManage ? '' : '<p class="hint" style="margin-top:8px">This till is signed in with a till account, so staff and menu changes will be refused. Sign in with an owner or manager account to change them.</p>'}
         <button class="secondary" id="done" style="width:100%;margin-top:12px">Done — next person</button>

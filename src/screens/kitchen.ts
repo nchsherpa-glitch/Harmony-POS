@@ -1,5 +1,6 @@
-import { ONLINE_OPEN, SessionExpired, type Api, type KitchenStatus, type KitchenTicket, type KitchenToday, type Membership, type Menu, type StaffSession } from '../api'
-import { amountLabel, isLate, kitchenRows, kitchenTally, newArrivals, waitLabel } from '../kitchen'
+import { ONLINE_OPEN, SessionExpired, type Api, type KitchenStatus, type KitchenTicket, type KitchenToday, type Membership, type Menu, type OnlineAction, type StaffSession } from '../api'
+import { amountLabel, clockLabel, dueMs, isTicketLate, kitchenRows, kitchenTally, newArrivals, onlineLine, startsSoon, waitLabel } from '../kitchen'
+import { can } from '../perms'
 import { esc, mount, showMessage, hideMessage } from '../ui'
 
 export interface KitchenNav {
@@ -42,6 +43,9 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
   const fresh = new Set<string>()
   let loading = false, again = false, live = false
   const folded = readFolded()
+  const cook = can(who.member_perms, 'kitchen')          // marks orders ready and sets the prep target
+  const onlineBoss = can(who.member_perms, 'online')     // opens, delays, pauses or closes online orders
+  let onlineBusy = false
 
   const root = mount(`
     <div class="kitchen">
@@ -58,6 +62,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
           <button class="link" id="back">← Leave kitchen</button>
         </div>
       </div>
+      <div class="online-bar" id="online-bar" aria-live="polite"></div>
       <div class="msg hidden" role="alert" id="kmsg"></div>
       <div class="kitchen-cols">
         <section><h2>New <span class="count" id="n-new">0</span></h2><div class="tickets" id="col-new"></div></section>
@@ -99,6 +104,7 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
   const targetEdit = root.querySelector<HTMLElement>('#target-edit')!
   const targetInput = root.querySelector<HTMLInputElement>('#target-min')!
   const targetSave = root.querySelector<HTMLButtonElement>('#target-save')!
+  if (!cook) targetBtn.classList.add('hidden')
   const showEditor = (on: boolean) => { targetEdit.classList.toggle('hidden', !on); targetBtn.classList.toggle('hidden', on) }
   targetBtn.addEventListener('click', () => {
     targetInput.value = String(today.target_min)
@@ -160,21 +166,59 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
     }
   }
 
+  /** The online orders bar: everyone sees the status; the Online orders tick gets the buttons. */
+  function onlineHtml(): string {
+    const s = today.online
+    const btn = (id: string, label: string, cls = '') => `<button class="on-btn ${cls}" id="${id}"${onlineBusy ? ' disabled' : ''}>${label}</button>`
+    let buttons = ''
+    if (onlineBoss) {
+      buttons = s.state === 'open'
+        ? `<span class="on-group">${btn('on-delay-15', 'Delay +15')}${btn('on-delay-30', '+30')}${btn('on-delay-45', '+45')}</span>
+           <span class="on-group">${btn('on-pause-15', 'Pause 15 min')}${btn('on-pause-30', '30')}${btn('on-pause-60', '60')}</span>
+           ${btn('on-close', 'Close for today', 'on-stop')}`
+        : btn('on-open', s.state === 'delayed' ? 'Back to normal' : 'Open now', 'on-go')
+    }
+    return `<span class="on-title">Online orders</span><span class="on-dot ${s.state}" aria-hidden="true">●</span>
+      <span class="on-state">${esc(onlineLine(s, Date.now()))}</span><span class="on-buttons">${buttons}</span>`
+  }
+
+  async function changeOnline(action: OnlineAction, minutes?: number) {
+    if (action === 'close_today' && !confirm('Close online orders until tomorrow?')) return
+    onlineBusy = true; draw()
+    try {
+      today.online = await api.setOnlineStatus(token, action, minutes)
+      hideMessage(msg)
+    } catch (e) {
+      handleError(e)
+    } finally {
+      onlineBusy = false
+      if (!gone()) draw()
+    }
+  }
+
   function ticketHtml(t: KitchenTicket): string {
-    const late = t.status === 'new' && isLate(t.paid_at, Date.now(), today.target_min)
+    const now = Date.now()
+    const late = t.status === 'new' && isTicketLate(t, now, today.target_min)
+    const soon = t.status === 'new' && !late && startsSoon(t, now, today.target_min)
     const rows = kitchenRows(t.lines, ingredients)
-    const dine = t.dine === 'eat_in' ? '<span class="dine eat-in">Eat in</span>' : '<span class="dine">Takeaway</span>'
+    const online = t.channel === 'online' && t.pickup_at
+    const dine = online
+      ? `<span class="k-online">ONLINE</span><span class="k-name">${esc(t.customer_name ?? '')}</span><span class="k-pickup">for ${clockLabel(Date.parse(t.pickup_at!))}</span>`
+      : t.dine === 'eat_in' ? '<span class="dine eat-in">Eat in</span>' : '<span class="dine">Takeaway</span>'
+    const starts = soon ? `<div class="k-starts">starts ${clockLabel(Date.parse(t.pickup_at!) - today.target_min * 60000)}</div>` : ''
     const body = rows.map((r) =>
       `<div class="k-row k-${r.kind} kd${Math.min(r.depth, 3)}">${esc(r.text)}</div>`).join('')
-    const actions = t.status === 'new'
+    const actions = !cook ? ''
+      : t.status === 'new'
       ? `<button class="k-ready" data-act="done" data-id="${esc(t.sale_id)}">Ready ✓</button>`
       : `<button class="k-collected" data-act="collected" data-id="${esc(t.sale_id)}">Collected</button>
          <button class="link k-undo" data-act="new" data-id="${esc(t.sale_id)}">↩ Back to new</button>`
     return `
-      <article class="ticket ${t.status} ${fresh.has(t.sale_id) ? 'fresh' : ''} ${late ? 'late' : ''}" data-order="${t.order_no}">
-        <header><span class="k-no">#${t.order_no}</span>${dine}${late ? '<span class="k-late">LATE</span>' : ''}<span class="k-wait">${esc(waitLabel(t.paid_at, Date.now()))}</span></header>
+      <article class="ticket ${t.status} ${fresh.has(t.sale_id) ? 'fresh' : ''} ${late ? 'late' : ''} ${soon ? 'soon' : ''}" data-order="${t.order_no}">
+        <header><span class="k-no">#${t.order_no}</span>${dine}${late ? '<span class="k-late">LATE</span>' : ''}<span class="k-wait">${esc(waitLabel(t.paid_at, now))}</span></header>
+        ${starts}
         ${t.status === 'new' ? `<div class="k-lines">${body}</div>` : ''}
-        <div class="k-actions">${actions}</div>
+        ${actions ? `<div class="k-actions">${actions}</div>` : ''}
       </article>`
   }
 
@@ -209,8 +253,15 @@ export function kitchenScreen(api: Api, m: Membership, who: StaffSession, nav: K
     if (gone()) return
     liveEl.textContent = live ? '● Live' : '● Checking every 20 s'
     liveEl.classList.toggle('on', live)
-    const newOnes = tickets.filter((t) => t.status === 'new')
-    const ready = tickets.filter((t) => t.status === 'done')
+    const byDue = (a: KitchenTicket, b: KitchenTicket) => dueMs(a, today.target_min) - dueMs(b, today.target_min) || a.order_no - b.order_no
+    const newOnes = tickets.filter((t) => t.status === 'new').sort(byDue)
+    const ready = tickets.filter((t) => t.status === 'done').sort(byDue)
+    const bar = root.querySelector<HTMLElement>('#online-bar')!
+    bar.innerHTML = onlineHtml()
+    const act = (id: string, a: OnlineAction, mins?: number) => bar.querySelector(id)?.addEventListener('click', () => changeOnline(a, mins))
+    for (const n of [15, 30, 45]) act(`#on-delay-${n}`, 'delay', n)
+    for (const n of [15, 30, 60]) act(`#on-pause-${n}`, 'pause', n)
+    act('#on-close', 'close_today'); act('#on-open', 'open')
     root.querySelector('#n-new')!.textContent = String(newOnes.length)
     root.querySelector('#n-done')!.textContent = String(ready.length)
     root.querySelector('#col-new')!.innerHTML = newOnes.map(ticketHtml).join('') || '<p class="hint">No orders waiting. 🎉</p>'

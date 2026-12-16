@@ -521,3 +521,22 @@ table.roles-grid { width: auto; min-width: 100%; }
 .roles-grid .r-perm:disabled { cursor: not-allowed; }
 .roles-actions { display: flex; gap: 12px; margin-top: 16px; }
 .roles-actions .primary { width: auto; }
+
+/* Online orders: the control bar at the top of the kitchen screen, and ONLINE tickets. */
+.online-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
+.on-title { font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: 14px; color: var(--muted); }
+.on-dot { font-size: 18px; line-height: 1; }
+.on-dot.open { color: var(--ok-text); } .on-dot.delayed { color: var(--mustard-dark); } .on-dot.paused, .on-dot.closed { color: var(--late); }
+.on-state { font-weight: 800; font-size: 17px; color: var(--ink); }
+.on-buttons { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-left: auto; }
+.on-group { display: inline-flex; gap: 6px; }
+.on-btn { min-width: 48px; min-height: 48px; background: #fff; color: var(--charcoal); border: 2px solid var(--charcoal); border-radius: 10px;
+  padding: 6px 12px; font-weight: 700; }
+.on-btn.on-stop { border-color: var(--late); color: var(--late); }
+.on-btn.on-go { background: var(--ok); border-color: var(--ok); color: #fff; }
+.k-online { background: var(--ember); color: #fff; font-weight: 800; font-size: 13px; letter-spacing: .08em; padding: 3px 8px; border-radius: 6px; }
+.k-name { font-weight: 800; }
+.k-pickup { font-weight: 700; color: var(--ink); }
+.k-starts { font-weight: 700; color: var(--muted); margin: 4px 0; }
+.ticket.soon { border-style: dashed; border-color: var(--panel-muted); background: var(--tint); }
