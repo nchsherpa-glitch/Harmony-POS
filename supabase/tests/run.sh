@@ -14,4 +14,7 @@ fail=0
 for t in supabase/tests/[1-9]*.sql; do
   if out=$(psql -q -v ON_ERROR_STOP=1 -d harmony_test -f "$t" 2>&1); then echo "PASS $t"; else echo "FAIL $t"; echo "$out" | tail -5; fail=1; fi
 done
+for t in supabase/tests/race_*.sh; do
+  if out=$(bash "$t" 2>&1); then echo "$out" | tail -1; else echo "FAIL $t"; echo "$out" | tail -5; fail=1; fi
+done
 exit $fail

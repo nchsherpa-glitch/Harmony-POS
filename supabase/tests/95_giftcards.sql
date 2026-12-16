@@ -244,7 +244,7 @@ begin
   j := public.pay_giftcard(tok, o, c);
   if (j->>'used_ore')::int <> 1500 or (j->>'still_to_pay_ore')::int <> 1000 then raise exception 'card c again wrong: %', j; end if;
   perform public.cancel_sale(tok, o);
-  if (public.check_gift_card(tok, c)->>'balance_ore')::int <> 1500 then raise exception 'cancel did not give the money back'; end if;
+  if (public.check_gift_card(tok, c)->>'balance_ore')::int is distinct from 1500 then raise exception 'cancel did not give the money back'; end if;
 
   -- A gift card can't be paid with a gift card.
   o := (public.create_sale(tok, 'takeaway', jsonb_build_array(t.food('g_coke'), t.card(10000)))->>'sale_id')::uuid;
@@ -309,7 +309,7 @@ begin
   if not (r->>'ok')::boolean or (r->>'total_ore')::int <> 10000 then raise exception 'full refund failed: %', r; end if;
   if t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(b) || ':5000', 'giftcard:' || t.last4(a) || ':3000', 'cash:-:2000']
     then raise exception 'full refund went back wrong: %', t.back((r->>'refund_id')::uuid); end if;
-  if t.bal(a) <> 3000 or t.bal(b) <> 5000 then raise exception 'cards not refilled'; end if;
+  if t.bal(a) is distinct from 3000 or t.bal(b) is distinct from 5000 then raise exception 'cards not refilled'; end if;
   if (select vat_ore from public.sales where id = (r->>'refund_id')::uuid) <> 2000 then raise exception 'refund moms wrong'; end if;
 
   -- Same order, refunded in two goes: 60 kr → B 50, A 10; then 40 kr → A 20, cash 20.
@@ -333,7 +333,7 @@ begin
   r := t.refund(o, '[{"line_no":1,"qty":1}]', 'card');
   if not (r->>'ok')::boolean or t.back((r->>'refund_id')::uuid) <> array['giftcard:' || t.last4(a) || ':4000'] then raise exception 'card-method refund wrong: %', r; end if;
   if (select count(*) from t.calls()) <> n then raise exception 'SumUp asked for nothing'; end if;
-  if t.bal(a) <> 5000 then raise exception 'card not refilled'; end if;
+  if t.bal(a) is distinct from 5000 then raise exception 'card not refilled'; end if;
 
   -- An unspent gift card bought for 200 kr: refunded in cash, switched off, balance 0.
   b := t.sell_card(20000);
@@ -396,3 +396,28 @@ do $$ begin
   if exists (select 1 from public.sales s where s.hash is not null and s.hash <> private.sale_hash(s.id, s.status, s.finished_at, s.chain_seq, s.prev_hash))
     then raise exception 'hash mismatch after refunds'; end if;
 end $$;
+
+-- ===== Go-live: rules the mutation check showed were not pinned =====
+-- A card whose order is not paid yet can't be used (its code is read directly here; the till never sees it before payment).
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000095b';
+create temp table t_unpaid (sale uuid);
+grant all on t_unpaid to authenticated;
+do $$ begin
+  insert into t_unpaid values ((public.create_sale(t.gtok(), 'takeaway', jsonb_build_array(t.card(5000)))->>'sale_id')::uuid);
+end $$;
+reset role;
+create temp table t_unpaid_code as select c.code from private.gift_card_codes c join public.gift_cards g on g.id = c.card_id join t_unpaid u on u.sale = g.sold_sale_id;
+grant select on t_unpaid_code to authenticated;
+set role authenticated; set test.uid = '00000000-0000-0000-0000-00000000095b';
+do $$
+declare code text := (select code from t_unpaid_code); o uuid;
+begin
+  if code is null then raise exception 'test setup: no code'; end if;
+  if (public.check_gift_card(t.gtok(), code)->>'reason') is distinct from 'not_paid' then raise exception 'unpaid card usable (check)'; end if;
+  o := t.order('g_coke');
+  if (public.pay_giftcard(t.gtok(), o, code)->>'reason') is distinct from 'not_paid' then raise exception 'unpaid card usable (pay)'; end if;
+  perform public.cancel_sale(t.gtok(), o);
+  perform public.cancel_sale(t.gtok(), (select sale from t_unpaid));
+end $$;
+reset role;
+
