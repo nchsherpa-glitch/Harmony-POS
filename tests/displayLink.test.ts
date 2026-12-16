@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { closeTillLink, customerLink, tillLink, visibleView } from '../src/displayLink'
 import { thanksView, welcomeView, type DisplayView } from '../src/display'
 
-const orderView: DisplayView = { state: 'order', shop: 'KTM', lines: [{ qty: 1, title: 'Burger', details: [], amount_ore: 8500, discounts: [] }],
+const orderView: DisplayView = { state: 'order', shop: 'KTM', lines: [{ qty: 1, title: 'Burger', details: [], recipe: '', amount_ore: 8500, discounts: [] }],
   discounts: [], total_ore: 8500, vat_ore: 1700 }
 const tick = () => new Promise((r) => setTimeout(r, 30))
 const opened: { close(): void }[] = []

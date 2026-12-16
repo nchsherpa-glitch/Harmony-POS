@@ -11,12 +11,18 @@ describe('customerHtml', () => {
     const h = customerHtml(welcomeView('KTM Smash Burger', 'Tak for besøget'))
     expect(h).toContain('Velkommen · Welcome'); expect(h).toContain('KTM Smash Burger'); expect(h).toContain('Tak for besøget')
   })
+  it('welcome lists the dishes with their recipes', () => {
+    const h = customerHtml(welcomeView('KTM', null, [{ name: 'Classic Buff', price_ore: 8500, recipe: 'Smashed buff patty · Cheddar' }]))
+    for (const s of ['Classic Buff', formatKr(8500), 'Smashed buff patty · Cheddar', 'class="cust-recipe"']) expect(h).toContain(s)
+    expect(customerHtml(welcomeView('KTM', null))).not.toContain('cust-menu')
+  })
   it('order', () => {
     const h = customerHtml({ state: 'order', shop: 'KTM', total_ore: 17200, vat_ore: 3440, discounts: [{ name: 'Voucher', amount_ore: 1000 }],
-      lines: [{ qty: 2, title: 'Burger', details: ['+ Cheese'], amount_ore: 19000, discounts: [{ name: 'Staff 20%', amount_ore: 3800 }] }] })
+      lines: [{ qty: 2, title: 'Burger', details: ['+ Cheese'], recipe: 'Bun · Patty', amount_ore: 19000, discounts: [{ name: 'Staff 20%', amount_ore: 3800 }] }] })
     for (const s of ['Burger', '+ Cheese', 'Staff 20%', 'Voucher', 'I alt · Total', formatKr(17200), 'incl. moms', formatKr(3440), '−' + formatKr(3800)])
       expect(h).toContain(s)
     expect(h).toContain('class="cust-lines"')
+    expect(h).toContain('<div class="cust-recipe">Bun · Patty</div>')
   })
   it('paying with gift cards shows what is still to pay', () => {
     const h = customerHtml(paying({ method: 'giftcard', gifts: [{ name: 'Gift card ••••7KQ2', amount_ore: 8000 }], to_pay_ore: 9200 }))

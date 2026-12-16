@@ -1,6 +1,6 @@
 import { recipeList } from '../recipe'
 import { menuSections } from '../menuSections'
-import { buildView, thanksView, welcomeView, type PayState } from '../display'
+import { buildView, guestMenu, thanksView, welcomeView, type PayState } from '../display'
 import { openCustomerWindow, tillLink } from '../displayLink'
 import { SessionExpired, type GiftReason, type Api, type CardStatus, type CreatedSale, type Discount, type Membership, type Menu, type MenuItem, type OpenCardAttempt, type Staff, type StaffSession, type StoreSettings } from '../api'
 import { describeLine, isGiftLine, lineUnitOre, pricedBasket, toSalePayload, type BasketChoice, type BasketLine } from '../basket'
@@ -61,6 +61,8 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   }
   const visibleCats = menu.categories.filter((c) => c.active && menu.items.some((i) => i.category_id === c.id))
   currentCat = visibleCats[0]?.id ?? null
+  /** What the customer screen's Welcome lists. */
+  const guest = guestMenu(menu, visibleCats.map((c) => c.id))
 
   const groupsFor = (itemId: string) =>
     menu.links.filter((l) => l.item_id === itemId)
@@ -701,9 +703,9 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   // ---------------- Customer screen ----------------
   function show() {
     link.send(buildView({ shop: m.store_name, footer: settings.receipt_footer, basket, menu,
-      discounts: discounts.map((d) => ({ name: d.name, lineKey: d.lineKey })), priced: lastCalc, pay: paying }))
+      discounts: discounts.map((d) => ({ name: d.name, lineKey: d.lineKey })), priced: lastCalc, pay: paying, guest }))
   }
-  function welcome() { paying = null; link.send(welcomeView(m.store_name, settings?.receipt_footer ?? null)) }
+  function welcome() { paying = null; link.send(welcomeView(m.store_name, settings?.receipt_footer ?? null, guest)) }
   /** Leaving the till for the code screen: the customer sees Welcome. */
   function toPin(notice?: string) { welcome(); nav.toPin(notice) }
 

@@ -12,6 +12,9 @@ export function customerHtml(v: DisplayView): string {
       return `<div class="cust-full cust-welcome">
         <div class="cust-shop">${esc(v.shop)}</div>
         <div class="cust-big">Velkommen · Welcome</div>
+        ${v.menu.length ? `<div class="cust-menu">${v.menu.map((d) => `<div class="cust-dish">
+          <div class="cust-dish-head"><span>${esc(d.name)}</span><span>${formatKr(d.price_ore)}</span></div>
+          <div class="cust-recipe">${esc(d.recipe)}</div></div>`).join('')}</div>` : ''}
         ${v.footer ? `<div class="cust-footer">${esc(v.footer)}</div>` : ''}
       </div>`
     case 'order':
@@ -20,6 +23,7 @@ export function customerHtml(v: DisplayView): string {
         <div class="cust-lines">
           ${v.lines.map((l) => `<div class="cust-line">
             <div class="cust-line-main"><span>${l.qty > 1 ? `${l.qty} × ` : ''}${esc(l.title)}</span><span>${formatKr(l.amount_ore)}</span></div>
+            ${l.recipe ? `<div class="cust-recipe">${esc(l.recipe)}</div>` : ''}
             ${l.details.map((d) => `<div class="cust-detail">${esc(d)}</div>`).join('')}
             ${l.discounts.map(neg).join('')}
           </div>`).join('')}
