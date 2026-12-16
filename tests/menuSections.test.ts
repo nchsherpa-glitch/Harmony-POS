@@ -17,4 +17,9 @@ describe('menuSections', () => {
     const items = cats.map((c) => ({ id: c.id + 'i', category_id: c.id })) as MenuItem[]
     expect(menuSections(items, cats).map((x) => x.shade)).toEqual([0, 1, 2, 3, 4, 0, 1])
   })
+  it('carries each category colour (null = automatic)', () => {
+    const cats = [{ id: 'b', name: 'Burgers', colour: 'red' }, { id: 'd', name: 'Drinks' }]
+    const items = [{ id: 'buff', category_id: 'b' }, { id: 'cola', category_id: 'd' }] as MenuItem[]
+    expect(menuSections(items, cats).map((x) => x.colour)).toEqual(['red', null])
+  })
 })

@@ -25,8 +25,12 @@ export interface PinResult {
 
 
 // ---------- Menu ----------
-export interface Category { id: string; name: string; sort: number; active: boolean }
+export interface Category { id: string; name: string; sort: number; active: boolean
+  /** Button colour key; null = Automatic. */
+  colour?: string | null }
 export interface MenuItem { id: string; category_id: string; name: string; kind: 'item' | 'meal'; price_ore: number; sort: number; active: boolean
+  /** Own button colour key; null = same as its category. */
+  colour?: string | null
   /** What goes in it, shown on kitchen tickets ('' = nothing written). */
   ingredients?: string }
 export interface ExtrasGroup { id: string; name: string; max_select: number | null; sort: number; active: boolean }
@@ -45,6 +49,8 @@ export interface ItemDraft {
   ingredients?: string
   /** Ingredient lines: with lines they make the recipe text; [] removes them and the typed text is used. */
   recipe?: RecipeLine[]
+  /** Own button colour key; null = same as category. Leave out to keep what is there. */
+  colour?: string | null
 }
 export interface CostReport {
   from: string; to: string; net_ex_vat_ore: number; cost_ore: number; gross_profit_ore: number; missing_lines: number
@@ -54,8 +60,8 @@ export interface CostReport {
 export interface ExtraDraft { id: string | null; name: string; price_ore: number; active: boolean }
 
 const MENU_TABLES: [keyof Menu, string, string][] = [
-  ['categories', 'menu_categories', 'id, name, sort, active'],
-  ['items', 'menu_items', 'id, category_id, name, kind, price_ore, sort, active, ingredients'],
+  ['categories', 'menu_categories', 'id, name, sort, active, colour'],
+  ['items', 'menu_items', 'id, category_id, name, kind, price_ore, sort, active, ingredients, colour'],
   ['groups', 'modifier_groups', 'id, name, max_select, sort, active'],
   ['extras', 'modifiers', 'id, group_id, name, price_ore, sort, active'],
   ['links', 'item_modifier_groups', 'item_id, group_id, sort'],
@@ -278,9 +284,13 @@ export function makeApi(db: SupabaseClient) {
       })
       return menu
     },
-    async saveCategory(storeId: string, c: { id: string | null; name: string; sort: number; active: boolean }): Promise<string> {
+    async saveCategory(storeId: string, c: { id: string | null; name: string; sort: number; active: boolean; colour?: string | null }): Promise<string> {
       const { data, error } = await db.rpc('save_category', { p_store: storeId, p_id: c.id, p_name: c.name.trim(), p_sort: c.sort, p_active: c.active })
       if (error) throw plain(error)
+      if (c.colour !== undefined) {
+        const r = await db.rpc('set_category_colour', { p_store: storeId, p_category: data as string, p_colour: c.colour })
+        if (r.error) throw plain(r.error)
+      }
       return data as string
     },
     async saveExtrasGroup(storeId: string, g: { id: string | null; name: string; max_select: number | null; active: boolean; extras: ExtraDraft[] }): Promise<string> {
@@ -304,6 +314,10 @@ export function makeApi(db: SupabaseClient) {
       }
       if (d.ingredients !== undefined && !d.recipe?.length) {
         const r = await db.rpc('set_item_ingredients', { p_store: storeId, p_item: data as string, p_text: d.ingredients.trim() })
+        if (r.error) throw plain(r.error)
+      }
+      if (d.colour !== undefined) {
+        const r = await db.rpc('set_item_colour', { p_store: storeId, p_item: data as string, p_colour: d.colour })
         if (r.error) throw plain(r.error)
       }
       return data as string

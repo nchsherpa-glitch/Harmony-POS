@@ -350,3 +350,30 @@ describe('gift card api', () => {
     expect(log.join()).not.toMatch(/\*|code[,)]/)
   })
 })
+
+describe('menu colours api', () => {
+  const rec = (data: unknown = null) => {
+    const calls: any[] = []
+    const db: any = { rpc: (fn: string, args: object) => { calls.push([fn, args]); return Promise.resolve({ data, error: null }) } }
+    return { calls, api: makeApi(db) }
+  }
+  const item = { id: 'i1', category_id: 'c1', name: 'Classic', kind: 'item' as const, price_ore: 6500, active: true, sort: 1, group_ids: [], slots: [] }
+  it('sets the category colour after saving the category', async () => {
+    const { calls, api } = rec('c9')
+    await api.saveCategory('s1', { id: null, name: 'Burgers', sort: 1, active: true, colour: 'red' })
+    expect(calls.map((c) => c[0])).toEqual(['save_category', 'set_category_colour'])
+    expect(calls[1][1]).toEqual({ p_store: 's1', p_category: 'c9', p_colour: 'red' })
+  })
+  it('clears an item colour with null ("Same as category")', async () => {
+    const { calls, api } = rec('i1')
+    await api.saveItem('s1', { ...item, colour: null })
+    expect(calls.map((c) => c[0])).toEqual(['save_item', 'set_item_colour'])
+    expect(calls[1][1]).toEqual({ p_store: 's1', p_item: 'i1', p_colour: null })
+  })
+  it('leaves colours alone when the form does not send one', async () => {
+    const { calls, api } = rec('i1')
+    await api.saveItem('s1', item)
+    await api.saveCategory('s1', { id: 'c1', name: 'Burgers', sort: 1, active: true })
+    expect(calls.map((c) => c[0])).toEqual(['save_item', 'save_category'])
+  })
+})
