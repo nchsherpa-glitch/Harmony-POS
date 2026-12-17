@@ -66,7 +66,7 @@ export function lookSection(el: HTMLElement, api: Api, m: Membership, s: StoreSe
         await api.setLook(m.store_id, which, pending.path, pending.tiny)
         const old = current?.path ?? null
         current = { path: pending.path, tiny: pending.tiny }; pending = null
-        forget(old)
+        forget(old); freeLocal?.(); freeLocal = null
         draw()
         showMessage(box.querySelector('.msg'), which === 'lock' ? 'Saved. The lock screen shows it now.' : 'Saved. The till shows it now.', 'ok')
       }))

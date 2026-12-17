@@ -661,8 +661,14 @@ body > .cheat-bar.top { position: fixed; top: 0; left: 0; right: 0; margin: 0; b
 .lock-date { font-size: 18px; color: var(--text); opacity: .85; margin-top: 6px; }
 .lock .lock-card { margin-top: 0; margin-bottom: 0; }
 
-body:has(.sell) .menu-panel { container-type: size; isolation: isolate; }
-.menu-bg { position: sticky; top: 0; height: 100cqh; margin: 0 -18px -100cqh; z-index: -1; overflow: hidden; pointer-events: none; }
+/* Wide till: the menu scrolls inside its own box, so the picture stays put (sticky, one box tall).
+   Narrow till: the page scrolls instead, so the picture simply covers the whole menu. */
+body:has(.sell) .menu-panel { isolation: isolate; }
+.menu-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+@media (min-width: 861px) {
+  body:has(.sell) .menu-panel { container-type: size; }
+  .menu-bg { position: sticky; inset: auto; top: 0; height: 100cqh; margin: 0 -18px -100cqh; }
+}
 .menu-bg:not(.has-pic) { display: none; }
 .menu-bg::after { content: ""; position: absolute; inset: 0; background: rgba(8, 6, 5, .7); }
 body:has(.sell .menu-bg.has-pic) .cat-tabs { background: rgba(21, 17, 15, .78); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
