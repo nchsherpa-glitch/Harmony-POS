@@ -82,6 +82,8 @@ export interface StoreSettings {
   address: string | null; cvr: string | null; phone: string | null; business_day_close: string; timezone: string | null
   /** Most online orders per 15-minute pickup slot. */
   online_slot_max: number
+  /** Own pictures: where each is stored, and its tiny blurred preview (a data URL). */
+  lock_bg_path: string | null; lock_bg_tiny: string | null; menu_bg_path: string | null; menu_bg_tiny: string | null
 }
 export interface SettingsDraft {
   name: string; address: string; cvr: string; phone: string; header: string; footer: string; tax_rate: number; day_close: string
@@ -470,7 +472,7 @@ export function makeApi(db: SupabaseClient) {
     },
     async getSettings(storeId: string): Promise<StoreSettings> {
       const { data, error } = await db.from('settings')
-        .select('tax_rate, currency, receipt_header, receipt_footer, address, cvr, phone, business_day_close, timezone, online_slot_max')
+        .select('tax_rate, currency, receipt_header, receipt_footer, address, cvr, phone, business_day_close, timezone, online_slot_max, lock_bg_path, lock_bg_tiny, menu_bg_path, menu_bg_tiny')
         .eq('store_id', storeId).limit(1)
       if (error) throw plain(error)
       const row = (data?.[0] ?? {}) as any
@@ -479,6 +481,8 @@ export function makeApi(db: SupabaseClient) {
         receipt_footer: row.receipt_footer ?? null, address: row.address ?? null, cvr: row.cvr ?? null, phone: row.phone ?? null,
         business_day_close: String(row.business_day_close ?? '04:00').slice(0, 5), timezone: row.timezone ?? null,
         online_slot_max: Number(row.online_slot_max ?? 3),
+        lock_bg_path: row.lock_bg_path ?? null, lock_bg_tiny: row.lock_bg_tiny ?? null,
+        menu_bg_path: row.menu_bg_path ?? null, menu_bg_tiny: row.menu_bg_tiny ?? null,
       }
     },
     /** Owner only (checked by the database). */
