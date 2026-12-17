@@ -3,6 +3,7 @@ import type { Api, Discount, DiscountKind, Membership, VoucherRow } from '../api
 import { discountLabel, parseDiscountValue } from '../discount'
 import { krInput } from '../money'
 import { busy, esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 
 /** Today in Copenhagen + 30 days, as YYYY-MM-DD (the suggested last day for a new voucher). */
 export function defaultValidUntil(nowMs: number): string {
@@ -36,7 +37,7 @@ export async function voucherCardHtml(storeName: string, v: { name: string; kind
 
 /** Back office → Discounts: ready-made discounts and vouchers (managers and the owner). */
 export async function discountsScreen(api: Api, m: Membership) {
-  mount('<div class="card"><p class="hint">Loading discounts…</p></div>', 'office')
+  mount(skeleton('table'), 'office')
   let discounts: Discount[]
   let vouchers: VoucherRow[]
   try {

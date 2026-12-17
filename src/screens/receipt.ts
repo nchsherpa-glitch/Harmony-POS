@@ -3,6 +3,7 @@ import type { Api, Membership, SaleLine, SaleRecord, StoreSettings } from '../ap
 import { danishDate, giftCardLabel } from '../giftcard'
 import { formatKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 import { shopLines } from '../zreport'
 
 const when = (iso: string) =>
@@ -96,7 +97,7 @@ export async function printableCards(api: Api, token: string, saleId: string): P
 
 export async function receiptScreen(api: Api, m: Membership, saleId: string, staffName: string, settings: StoreSettings, next: () => void,
                                     token?: string) {
-  mount('<div class="card narrow"><p class="hint">Loading receipt…</p></div>')
+  mount(skeleton('lines', 8).replace('class="card ', 'class="card narrow '))
   try {
     const sale = await api.getSale(saleId, { storeId: m.store_id, token })
     const printed = token && sale.sold_cards?.length ? await printableCards(api, token, saleId) : []

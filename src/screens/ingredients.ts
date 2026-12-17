@@ -2,6 +2,7 @@ import type { Api, Membership } from '../api'
 import { type Ingredient, type RecipeLine, type Unit, parseAmount, toBase, unitCost } from '../cost'
 import { formatKr, krInput, parseKr } from '../money'
 import { busy, esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 
 const UNIT_NAME: Record<Unit, string> = { g: 'kg', ml: 'l', pcs: 'piece' }
 
@@ -20,7 +21,7 @@ const amountText = (n: number) => String(n).replace('.', ',')
 
 /** Back office → Ingredients: what you buy, in what pack, for what price (excl. moms). */
 export async function ingredientsScreen(api: Api, m: Membership) {
-  const box = mount('<div class="card"><p class="hint">Loading ingredients…</p></div>', 'office')
+  const box = mount(skeleton('table'), 'office')
   let ings: Ingredient[] = []
 
   async function reload(notice = '', editing: Ingredient | null = null) {

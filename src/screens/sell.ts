@@ -12,6 +12,7 @@ import { scanButton } from '../scanner'
 import { discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type BasketDiscount } from '../discount'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 import { receiptScreen } from './receipt'
 import { cardPayment } from './card'
 import { ordersScreen } from './orders'
@@ -45,7 +46,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   let presets: Discount[] = []
   let staff: Staff[] = []
 
-  mount('<div class="card"><p class="hint">Loading menu…</p></div>')
+  mount(skeleton('tiles', 12))
   try {
     ;[menu, settings] = await Promise.all([api.getMenu(m.store_id), api.getSettings(m.store_id)])
     // Card payments are optional: if they are not set up (or can't be checked), the till still sells for cash.

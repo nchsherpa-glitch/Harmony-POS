@@ -1,5 +1,6 @@
 import { SessionExpired, type Api, type CardChecked } from '../api'
 import { formatKr } from '../money'
+import { cheatBar } from '../fx'
 import { esc, showMessage } from '../ui'
 
 export interface CardFlow {
@@ -33,9 +34,14 @@ export function cardPayment(f: CardFlow) {
     <div class="total-row big"><span>${esc(f.toPayLabel ?? 'To pay')}</span><span>${formatKr(sale.total_ore)}</span></div>`
   const alive = () => box.isConnected
 
+  // One moving bar for the whole wait; it is carried over each time the box is redrawn.
+  let bar: ReturnType<typeof cheatBar> | null = null
   function show(body: string) {
     if (!alive()) return null
     box.innerHTML = head + body + '<div class="msg hidden" role="alert"></div>'
+    const wait = box.querySelector('.card-wait')
+    if (wait) { bar ??= cheatBar(wait as HTMLElement, 20000); wait.querySelector('.spinner')?.replaceWith(bar.el) }
+    else if (bar) { bar.fail(); bar = null }
     return box.querySelector('.msg')
   }
 

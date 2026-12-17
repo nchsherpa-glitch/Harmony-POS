@@ -1,6 +1,7 @@
 import type { Api, Membership, Staff, StoreSettings, ZListRow } from '../api'
 import { formatKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 import { reportHtml, zView } from './zreport'
 import { foodCostSection } from './foodcost'
 
@@ -9,7 +10,7 @@ const when = (iso: string) =>
 
 /** All Z reports, newest first; open one to see it or print a copy (each copy is logged). */
 export async function reportsScreen(api: Api, m: Membership) {
-  const box = mount('<div class="card"><p class="hint">Loading reports…</p></div>', 'office')
+  const box = mount(skeleton('table'), 'office')
   let rows: ZListRow[]; let staff: Staff[]; let settings: StoreSettings
   try {
     ;[rows, staff, settings] = await Promise.all([api.listZ(m.store_id), api.listStaff(m.store_id), api.getSettings(m.store_id)])
@@ -37,7 +38,7 @@ export async function reportsScreen(api: Api, m: Membership) {
   }
 
   async function open(id: string) {
-    box.innerHTML = '<div class="card"><p class="hint">Loading…</p></div>'
+    box.innerHTML = skeleton('lines', 8)
     try {
       const z = await api.getZ(id)
       box.innerHTML = `

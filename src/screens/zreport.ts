@@ -4,6 +4,7 @@ import { pinResultMessage } from '../logic'
 import { formatKr, parseKr } from '../money'
 import { cashDifference, nextOpening, shopLines, validateClose } from '../zreport'
 import { esc, mount, showMessage } from '../ui'
+import { cheatBar } from '../fx'
 
 const when = (iso: string | null | undefined) =>
   iso ? new Intl.DateTimeFormat('da-DK', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Copenhagen' }).format(new Date(iso)) : '—'
@@ -200,7 +201,8 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
       const pin = val('mpin')
       if (!/^\d{4,6}$/.test(pin)) return showMessage(msg, 'Ask the manager to type their code.')
       if (!confirm(`Close the day now? Counted ${formatKr(check.counted!)}, to bank ${formatKr(check.bank!)}. This cannot be undone.`)) return
-      btn.disabled = true; btn.textContent = 'Please wait…'
+      btn.disabled = true; btn.textContent = 'Closing the day…'
+      const bar = cheatBar(btn.parentElement as HTMLElement, 2500)
       try {
         const r = await api.closeDay(token, { counted_ore: check.counted!, to_bank_ore: check.bank!, reason: check.reason,
           manager_id: root.querySelector<HTMLSelectElement>('#mgr')!.value, manager_pin: pin, starting_ore: check.starting })
@@ -209,12 +211,15 @@ export async function endOfDayScreen(api: Api, m: Membership, who: StaffSession,
           showMessage(msg, r.reason === 'not_manager' ? 'Only someone whose role may approve can approve the closing.'
             : r.reason === 'locked' ? pinResultMessage('locked') : 'Wrong manager code. Please try again.')
         } else {
+          bar.done()
           return showZ(r.z_id, `Day closed: Z${r.z_no} is saved.`)
         }
       } catch (e) {
+        bar.fail()
         if (e instanceof SessionExpired) return nav.toPin(e.message)
         showMessage(msg, (e as Error).message)
       }
+      bar.fail()
       btn.disabled = false; btn.textContent = 'Close day and print Z'
     })
     update()

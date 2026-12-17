@@ -22,7 +22,7 @@ export function cheatProgress(elapsedMs: number, expectedMs: number): number {
 }
 
 /** A thin bar that keeps moving while we wait; done() fills it, fail() takes it away. */
-export function cheatBar(host: HTMLElement, expectedMs = 1500): { done(): void; fail(): void } {
+export function cheatBar(host: HTMLElement, expectedMs = 1500): { el: HTMLElement; done(): void; fail(): void } {
   const bar = document.createElement('div')
   bar.className = 'cheat-bar'
   bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Working')
@@ -32,12 +32,13 @@ export function cheatBar(host: HTMLElement, expectedMs = 1500): { done(): void; 
   const start = performance.now()
   let running = true
   const step = () => {
-    if (!running) return
+    if (!running || (!bar.isConnected && performance.now() - start > 200)) return  // its screen is gone
     fill.style.width = `${(cheatProgress(performance.now() - start, expectedMs) * 100).toFixed(1)}%`
     requestAnimationFrame(step)
   }
   step()
   return {
+    el: bar,
     done() { running = false; fill.style.width = '100%'; setTimeout(() => bar.remove(), 250) },
     fail() { running = false; bar.remove() },
   }
@@ -99,4 +100,21 @@ export async function shrinkPicture(file: Blob, maxW = 2400, quality = 0.82): Pr
 export async function tinyPicture(file: Blob, w = 24): Promise<string> {
   const blob = await toJpeg(await bitmap(file), w, 0.6)
   return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => bad(new Error(UNREADABLE)); r.readAsDataURL(blob) })
+}
+
+/** Once, at start: whenever skeleton shapes stay on screen longer than afterMs, a cheating bar runs along the top
+ *  until they are gone. One place covers every screen. */
+export function watchBusy(afterMs = 400): void {
+  let bar: { done(): void; fail(): void } | null = null
+  let t: ReturnType<typeof setTimeout> | undefined
+  const busyNow = () => document.querySelector('[aria-busy="true"]') !== null
+  const check = () => {
+    if (busyNow()) {
+      if (!bar && t === undefined) t = setTimeout(() => { t = undefined; if (busyNow() && !bar) { bar = cheatBar(document.body); document.body.lastElementChild?.classList.add('top') } }, afterMs)
+    } else {
+      clearTimeout(t); t = undefined
+      bar?.done(); bar = null
+    }
+  }
+  new MutationObserver(check).observe(document.body, { childList: true, subtree: true })
 }

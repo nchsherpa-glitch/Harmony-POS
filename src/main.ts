@@ -8,6 +8,9 @@ import { backOffice } from './screens/backoffice'
 import { sellScreen } from './screens/sell'
 import { kitchenScreen } from './screens/kitchen'
 import { customerScreen } from './screens/customer'
+import { watchBusy } from './fx'
+
+watchBusy()
 
 let api: Api
 let membership: Membership | null = null

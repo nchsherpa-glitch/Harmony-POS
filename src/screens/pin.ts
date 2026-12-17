@@ -2,6 +2,7 @@ import type { Api, Membership, StaffSession } from '../api'
 import { hasBackOffice, opensKitchen, showsWelcome } from '../perms'
 import { codeResultMessage, isValidCode, isValidPin, pinResultMessage } from '../logic'
 import { esc, mount, showMessage, hideMessage } from '../ui'
+import { skeleton } from '../fx'
 
 export interface PinNav {
   /** Open the back office. `who` is the manager who unlocked it, or null for first-time setup. */
@@ -58,7 +59,7 @@ const padHtml = () => `
 
 /** First screen: everyone types their own 6-digit code. Cashiers go straight to selling. */
 export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = '') {
-  mount('<div class="card"><p class="hint">Loading…</p></div>')
+  mount(skeleton('lines'))
   let anyStaff: boolean
   let anyManager: boolean
   let withoutCode: { id: string; display_name: string }[]

@@ -2,6 +2,7 @@ import type { Api, HistoryFilters, HistoryResult, HistoryRow, Membership, Staff,
 import { historyCsv, lastDays, whereFilter } from '../history'
 import { formatKr } from '../money'
 import { busy, esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 import { receiptHtml } from './receipt'
 
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen' }).format(new Date(Date.now() - 4 * 3600000))
@@ -14,7 +15,7 @@ const money = (ore: number) => (ore < 0 ? '−' + formatKr(-ore) : formatKr(ore)
 
 /** Back office → History: every order and refund in a date range, with food cost and profit, a detail view and a download. */
 export async function historyScreen(api: Api, m: Membership) {
-  const box = mount('<div class="card"><p class="hint">Loading history…</p></div>', 'office')
+  const box = mount(skeleton('table'), 'office')
   let staff: Staff[]; let settings: StoreSettings
   try { ;[staff, settings] = await Promise.all([api.listStaff(m.store_id), api.getSettings(m.store_id)]) } catch (e) {
     box.innerHTML = '<div class="card narrow"><div class="msg error"></div></div>'
@@ -67,7 +68,9 @@ export async function historyScreen(api: Api, m: Membership) {
     const show = box.querySelector<HTMLButtonElement>('#h-show')!
     show.addEventListener('click', () => busy(show, msg, async () => {
       readForm(); page = 0
-      result = await api.orderHistory(m.store_id, from, to, filters, 0); rows = result.rows
+      const res = box.querySelector('#h-result')!, before = res.innerHTML
+      res.innerHTML = skeleton('table', 4)  // shapes while the orders come
+      try { result = await api.orderHistory(m.store_id, from, to, filters, 0); rows = result.rows } catch (e) { res.innerHTML = before; throw e }
       draw()
     }))
     const dl = box.querySelector<HTMLButtonElement>('#h-download')!
@@ -116,7 +119,7 @@ export async function historyScreen(api: Api, m: Membership) {
 
   const via = { storeId: m.store_id }  // back office: no till sign-in
   async function detail(id: string) {
-    box.innerHTML = '<div class="card"><p class="hint">Loading…</p></div>'
+    box.innerHTML = skeleton('table')
     try {
       const [sale, costs, refunds] = await Promise.all([api.getSale(id, via), api.orderCosts(m.store_id, id), api.getRefunds({ original: id }, via)])
       const original = sale.refers_to ? await api.getSale(sale.refers_to, via) : null

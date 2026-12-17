@@ -1,9 +1,10 @@
 import type { Api, Membership } from '../api'
 import { busy, esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 
 /** Owner only (the database checks it too): what prints on receipts, and how the shop's day works. */
 export async function settingsScreen(api: Api, m: Membership) {
-  const box = mount('<div class="card"><p class="hint">Loading settings…</p></div>', 'office')
+  const box = mount(skeleton('form'), 'office')
   if (m.role !== 'owner') {
     box.innerHTML = '<div class="card narrow"><p class="msg error">Only the owner can change settings.</p></div>'
     return

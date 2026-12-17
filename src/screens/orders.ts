@@ -5,6 +5,7 @@ import { formatKr } from '../money'
 import { businessDay, refundBlocked, refundableLines, refundTotal, refundGoesBack, type GiftPaid, type GoesBack } from '../refund'
 import { giftCardLabel } from '../giftcard'
 import { esc, mount, showMessage } from '../ui'
+import { skeleton } from '../fx'
 import { receiptHtml } from './receipt'
 
 export interface OrdersNav {
@@ -30,7 +31,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
   const selfRefund = can(who.member_perms, 'refund_self')
   let roles: Role[] = []
 
-  mount('<div class="card"><p class="hint">Loading orders…</p></div>')
+  mount(skeleton('table'))
   try {
     ;[staff, settings, roles] = await Promise.all([api.listStaff(m.store_id), api.getSettings(m.store_id), api.listRoles(m.store_id)])
   } catch (e) {
@@ -99,7 +100,7 @@ export async function ordersScreen(api: Api, m: Membership, who: StaffSession, n
 
   // ---------------- One order ----------------
   async function detail(id: string, notice = '') {
-    mount('<div class="card narrow"><p class="hint">Loading…</p></div>')
+    mount(skeleton('lines').replace('class="card ', 'class="card narrow '))
     let sale: SaleRecord, refunds: RefundInfo[], original: SaleRecord | null = null
     try {
       sale = await api.getSale(id, via)

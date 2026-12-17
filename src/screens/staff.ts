@@ -1,6 +1,7 @@
 import type { Api, Membership, Role, StaffSession, Staff } from '../api'
 import { isValidCode, staffPayload } from '../logic'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
+import { skeleton } from '../fx'
 
 const mount = (html: string) => mountApp(html, 'office')
 
@@ -13,7 +14,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
   const roleName = (s: Staff) => roles.find((r) => r.id === s.role_id)?.name ?? s.role
 
   async function load() {
-    mount('<div class="card"><p class="hint">Loading staff…</p></div>')
+    mount(skeleton('table'))
     try {
       ;[staff, roles] = await Promise.all([api.listStaff(m.store_id), api.listRoles(m.store_id)])
     } catch (e) {
