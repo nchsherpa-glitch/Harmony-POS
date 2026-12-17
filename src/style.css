@@ -617,3 +617,24 @@ button { transition: transform .08s ease, background-color .15s ease, box-shadow
   .card, .side, .tally, .ticket, .z-row { background: #fff !important; box-shadow: none !important; -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important; border-color: #bbb; }
 }
+
+/* ===== Skeleton screens and the cheating bar ===== */
+.skel { display: block; border-radius: 8px; background: linear-gradient(90deg, rgba(244, 239, 232, .07) 0%, rgba(244, 239, 232, .16) 40%, rgba(244, 239, 232, .07) 80%);
+  background-size: 300% 100%; }
+@media (prefers-reduced-motion: no-preference) { .skel { animation: shimmer 1.4s ease-in-out infinite; } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.skel-card { min-height: 160px; }
+.skel-title { height: 26px; width: 38%; margin-bottom: 22px; }
+.skel-line { height: 14px; margin: 12px 0; }
+.skel-line:nth-child(3n) { width: 72%; } .skel-line:nth-child(3n+1) { width: 88%; }
+.skel-row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.skel-row .skel { height: 14px; }
+.skel-label { height: 12px; width: 24%; margin: 18px 0 8px; }
+.skel-input { height: 46px; }
+.skel-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.skel-tile { height: 100px; border-radius: 12px; }
+.cheat-bar { height: 4px; border-radius: 4px; background: rgba(244, 239, 232, .1); overflow: hidden; margin: 10px 0; }
+.cheat-bar > span { display: block; height: 100%; width: 0; border-radius: 4px; background: linear-gradient(90deg, var(--ember), var(--mustard));
+  box-shadow: 0 0 12px var(--ember-glow); transition: width .25s ease-out; }
+body > .cheat-bar.top { position: fixed; top: 0; left: 0; right: 0; margin: 0; border-radius: 0; z-index: 50; height: 3px; }
+@media print { .cheat-bar, .skel-card { display: none !important; } }
