@@ -1,7 +1,8 @@
-import type { Api, Membership, StaffSession } from '../api'
+import type { Api, Membership, StaffSession, StoreSettings } from '../api'
 import { hasBackOffice, opensKitchen, showsWelcome } from '../perms'
 import { codeResultMessage, isValidCode, isValidPin, pinResultMessage } from '../logic'
 import { esc, mount, showMessage, hideMessage } from '../ui'
+import { showPicture } from '../looks'
 import { skeleton } from '../fx'
 
 export interface PinNav {
@@ -63,8 +64,11 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
   let anyStaff: boolean
   let anyManager: boolean
   let withoutCode: { id: string; display_name: string }[]
+  let look: StoreSettings | null = null
   try {
-    const [staff, todo] = await Promise.all([api.listStaff(m.store_id), api.staffWithoutCode(m.store_id)])
+    const [staff, todo, settings] = await Promise.all([api.listStaff(m.store_id), api.staffWithoutCode(m.store_id),
+      api.getSettings(m.store_id).catch(() => null)])
+    look = settings
     anyStaff = staff.some((s) => s.active)
     anyManager = staff.some((s) => s.active && (s.role === 'manager' || s.role === 'owner'))
     withoutCode = todo
@@ -92,14 +96,20 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
 
   function typeCode() {
     const root = mount(`
-      <div class="card narrow">
+      <div class="lock">
+      <div class="lock-bg" aria-hidden="true"></div>
+      <div class="lock-time"><div class="lock-clock" id="lock-clock"></div><div class="lock-date" id="lock-date"></div></div>
+      <div class="card narrow lock-card">
         <h1>Type your code</h1>
         <p class="hint">Your personal 6-digit code.</p>
         ${notice ? `<div class="msg error" style="margin:0 0 16px">${esc(notice)}</div>` : ''}
         ${padHtml()}
         ${!anyManager && accountCanManage ? '<button class="link" id="setup" style="width:100%;margin-top:8px">Finish setup: add a manager or owner in the back office</button>' : ''}
         ${withoutCode.length ? '<button class="link" id="firsttime" style="width:100%;margin-top:8px">First time with codes? Use your name and old PIN</button>' : ''}
+      </div>
       </div>`)
+    showPicture(root.querySelector<HTMLElement>('.lock-bg')!, api, look?.lock_bg_path ?? null, look?.lock_bg_tiny ?? null)
+    startClock(root.querySelector<HTMLElement>('#lock-clock')!, root.querySelector<HTMLElement>('#lock-date')!)
     const msg = root.querySelector('.msg[role=alert]')
     const cleanup = numberPad(root, 6, 6, async (code) => {
       if (!isValidCode(code)) { showMessage(msg, 'A code is 6 numbers.'); return }
@@ -220,4 +230,16 @@ export async function codeScreen(api: Api, m: Membership, nav: PinNav, notice = 
       typeCode()
     })
   }
+}
+
+/** The lock screen's clock and date; stops by itself once the screen is gone. */
+function startClock(clock: HTMLElement, date: HTMLElement) {
+  const tick = () => {
+    if (!clock.isConnected) return clearInterval(t)
+    const now = new Date()
+    clock.textContent = now.toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit' })
+    date.textContent = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
+  }
+  const t = setInterval(tick, 5000)
+  tick()
 }

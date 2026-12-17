@@ -13,6 +13,7 @@ import { discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type B
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
 import { skeleton } from '../fx'
+import { showPicture } from '../looks'
 import { receiptScreen } from './receipt'
 import { cardPayment } from './card'
 import { ordersScreen } from './orders'
@@ -115,6 +116,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     const root = mount(`
       <div class="sell">
         <section class="menu-panel">
+          <div class="menu-bg" aria-hidden="true"></div>
           <div class="cat-tabs">
             ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
           </div>
@@ -183,6 +185,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
 
     // The menu scrolls on its own; the tab of the section at the top lights up, and keeps its place between redraws.
     const panel = root.querySelector<HTMLElement>('.menu-panel')!
+    showPicture(root.querySelector<HTMLElement>('.menu-bg')!, api, settings.menu_bg_path ?? null, settings.menu_bg_tiny ?? null)
     panel.scrollTop = menuScroll
     const lightTab = () => {
       const top = panel.getBoundingClientRect().top + (root.querySelector<HTMLElement>('.cat-tabs')?.offsetHeight ?? 0) + 80

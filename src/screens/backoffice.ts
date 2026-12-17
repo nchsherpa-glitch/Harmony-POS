@@ -11,6 +11,7 @@ import { giftCardsScreen } from './giftcards'
 import { ingredientsScreen } from './ingredients'
 import { rolesSection, rolesUnsaved } from './roles'
 import { historyScreen } from './history'
+import { discardUnsavedLooks } from './lookSettings'
 
 export type { OfficeTab } from '../office'
 
@@ -35,7 +36,11 @@ export function backOffice(api: Api, m: Membership, who: StaffSession | null, ba
       </nav>
       <div id="office" class="office-main"></div>
     </div>`)
-  const mayLeave = () => !rolesUnsaved() || confirm('Leave without saving the role changes?')
+  const mayLeave = () => {
+    if (rolesUnsaved() && !confirm('Leave without saving the role changes?')) return false
+    discardUnsavedLooks()
+    return true
+  }
   root.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) =>
     b.addEventListener('click', () => { if (mayLeave()) backOffice(api, m, who, back, b.dataset.tab as OfficeTab) }))
   root.querySelector('#back')!.addEventListener('click', () => { if (mayLeave()) back() })

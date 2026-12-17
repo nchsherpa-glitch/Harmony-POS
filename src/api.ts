@@ -249,6 +249,9 @@ export class SessionExpired extends Error {
 
 import { backOfficeError, codeResultMessage } from './logic'
 
+export type LookWhich = 'lock' | 'menu'
+const lookUrls = new Map<string, { url: string; until: number }>()
+
 function plain(error: { message?: string; code?: string } | null): Error {
   const msg = error?.message ?? 'Something went wrong.'
   if (/Invalid login credentials/i.test(msg)) return new Error('Email or password is not right.')
@@ -714,6 +717,33 @@ export function makeApi(db: SupabaseClient) {
       return data as OnlineStatus
     },
     /** The most online orders per 15-minute pickup slot (1–20). Owner only. */
+    // ---------- Own pictures (lock screen, menu background) ----------
+    /** Uploads a shrunk JPEG into the shop's folder; returns where it is stored. */
+    async uploadLook(storeId: string, which: LookWhich, jpeg: Blob): Promise<string> {
+      const path = `${storeId}/${which}-${crypto.randomUUID()}.jpg`
+      const { error } = await db.storage.from('looks').upload(path, jpeg, { contentType: 'image/jpeg', upsert: false, cacheControl: '86400' })
+      if (error) throw plain(error)
+      return path
+    },
+    /** Owner only (checked by the database): use this picture (or, with nulls, none). */
+    async setLook(storeId: string, which: LookWhich, path: string | null, tiny: string | null): Promise<void> {
+      const { error } = await db.rpc('set_look', { p_store: storeId, p_which: which, p_path: path, p_tiny: tiny })
+      if (error) throw plain(error)
+    },
+    async removeLookFile(path: string): Promise<void> {
+      lookUrls.delete(path)
+      const { error } = await db.storage.from('looks').remove([path])
+      if (error) throw plain(error)
+    },
+    /** A link to the picture, good for a day; kept for the session. */
+    async lookUrl(path: string): Promise<string> {
+      const hit = lookUrls.get(path)
+      if (hit && hit.until > Date.now()) return hit.url
+      const { data, error } = await db.storage.from('looks').createSignedUrl(path, 86400)
+      if (error || !data) throw plain(error)
+      lookUrls.set(path, { url: data.signedUrl, until: Date.now() + 23 * 3600 * 1000 })
+      return data.signedUrl
+    },
     async setOnlineSlotMax(storeId: string, max: number): Promise<number> {
       const { data, error } = await db.rpc('set_online_slot_max', { p_store: storeId, p_max: max })
       if (error) throw plain(error)

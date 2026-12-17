@@ -1,6 +1,7 @@
 import type { Api, Membership } from '../api'
 import { busy, esc, mount, showMessage } from '../ui'
 import { skeleton } from '../fx'
+import { lookSection } from './lookSettings'
 
 /** Owner only (the database checks it too): what prints on receipts, and how the shop's day works. */
 export async function settingsScreen(api: Api, m: Membership) {
@@ -52,7 +53,10 @@ export async function settingsScreen(api: Api, m: Membership) {
         </div>
         <div class="msg hidden" role="alert" id="slot-msg"></div>
       </div>
+      <div class="space"></div>
+      <div id="look-slot"></div>
     </div>`
+  lookSection(box.querySelector<HTMLElement>('#look-slot')!, api, m, s)
   const v = (id: string) => box.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!.value
   const msg = box.querySelector('#s-msg')
   const slotBtn = box.querySelector<HTMLButtonElement>('#s-slot-save')!, slotMsg = box.querySelector('#slot-msg')

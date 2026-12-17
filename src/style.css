@@ -638,3 +638,32 @@ button { transition: transform .08s ease, background-color .15s ease, box-shadow
   box-shadow: 0 0 12px var(--ember-glow); transition: width .25s ease-out; }
 body > .cheat-bar.top { position: fixed; top: 0; left: 0; right: 0; margin: 0; border-radius: 0; z-index: 50; height: 3px; }
 @media print { .cheat-bar, .skel-card { display: none !important; } }
+
+/* ---------- Own pictures: lock screen and menu background ---------- */
+.look-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+.look-item h3 { margin: 0 0 4px; }
+.look-preview { position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 12px; border: 1px solid var(--edge-strong);
+  background: var(--deep); display: grid; place-items: center; margin: 10px 0; }
+.look-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.look-actions button { margin: 0; }
+.pic-tiny, .pic-full { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.pic-tiny { filter: blur(18px); transform: scale(1.12); }
+.pic-full { opacity: 0; }
+.pic-full.shown { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) { .pic-full { transition: opacity .6s ease; } .pic-full.now { transition: none; } }
+
+.lock { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px 0; }
+.lock-bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.lock-bg.has-pic::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(8, 6, 5, .35) 0%, rgba(8, 6, 5, .62) 100%); }
+.lock-time { text-align: center; text-shadow: 0 2px 18px rgba(0, 0, 0, .55); }
+.lock-clock { font-size: clamp(56px, 11vw, 112px); font-weight: 200; letter-spacing: -.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.lock-date { font-size: 18px; color: var(--text); opacity: .85; margin-top: 6px; }
+.lock .lock-card { margin-top: 0; margin-bottom: 0; }
+
+body:has(.sell) .menu-panel { container-type: size; isolation: isolate; }
+.menu-bg { position: sticky; top: 0; height: 100cqh; margin: 0 -18px -100cqh; z-index: -1; overflow: hidden; pointer-events: none; }
+.menu-bg:not(.has-pic) { display: none; }
+.menu-bg::after { content: ""; position: absolute; inset: 0; background: rgba(8, 6, 5, .7); }
+body:has(.sell .menu-bg.has-pic) .cat-tabs { background: rgba(21, 17, 15, .78); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+@media print { .lock-bg, .menu-bg { display: none !important; } }
