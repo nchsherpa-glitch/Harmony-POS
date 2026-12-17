@@ -2,7 +2,7 @@ import type { Api, Membership } from '../api'
 import { type Ingredient, type RecipeLine, type Unit, parseAmount, toBase, unitCost } from '../cost'
 import { formatKr, krInput, parseKr } from '../money'
 import { busy, esc, mount, showMessage } from '../ui'
-import { skeleton } from '../fx'
+import { skeleton, filterRows, listSearchBox, listSearchNone } from '../fx'
 
 const UNIT_NAME: Record<Unit, string> = { g: 'kg', ml: 'l', pcs: 'piece' }
 
@@ -33,6 +33,8 @@ export async function ingredientsScreen(api: Api, m: Membership) {
     draw(notice, editing)
   }
 
+  const ingSearch = { q: '' }
+
   function draw(notice: string, editing: Ingredient | null) {
     const pack = editing ? packForForm(editing) : { qty: 1, unit: 'kg' as const }
     box.innerHTML = `
@@ -41,6 +43,7 @@ export async function ingredientsScreen(api: Api, m: Membership) {
         <div class="card">
           <h2>Ingredients</h2>
           <p class="hint">What you buy and what it costs you, without moms. Recipes on the Menu tab use these to work out the food cost of every sale.</p>
+          ${ings.length > 1 ? listSearchBox('Search ingredients') : ''}
           ${ings.length ? `<table class="ing-table">
             <thead><tr><th>Name</th><th>Pack</th><th>Price</th><th>Cost</th><th></th></tr></thead>
             <tbody>${ings.map((i) => {
@@ -53,7 +56,7 @@ export async function ingredientsScreen(api: Api, m: Membership) {
                 <td style="text-align:right;white-space:nowrap"><button class="link" data-edit="${esc(i.id)}">Edit</button>
                   <button class="link" data-del="${esc(i.id)}">Delete</button></td>
               </tr>`
-            }).join('')}</tbody></table>` : '<p class="muted">No ingredients yet. Add the first one on the right, for example "Buff mince, 1 kg, 120 kr."</p>'}
+            }).join('')}</tbody></table>${listSearchNone()}` : '<p class="muted">No ingredients yet. Add the first one on the right, for example "Buff mince, 1 kg, 120 kr."</p>'}
           <div class="msg hidden" id="list-msg" role="alert"></div>
         </div>
         <form class="card" id="ing-form" novalidate>
@@ -74,6 +77,7 @@ export async function ingredientsScreen(api: Api, m: Membership) {
           <div class="msg hidden" role="alert"></div>
         </form>
       </div>`
+    filterRows(box, '.ing-table tbody tr', ingSearch)
     const form = box.querySelector<HTMLFormElement>('#ing-form')!
     box.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => draw('', ings.find((i) => i.id === b.dataset.edit)!)))

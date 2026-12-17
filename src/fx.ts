@@ -118,3 +118,24 @@ export function watchBusy(afterMs = 400): void {
   }
   new MutationObserver(check).observe(document.body, { childList: true, subtree: true })
 }
+
+/** A search box for a back-office list; put listSearchNone() after the list. */
+export const listSearchBox = (label: string) =>
+  `<input class="list-search" type="search" placeholder="${label}" aria-label="${label}" autocomplete="off" />`
+export const listSearchNone = () => '<p class="list-none muted" hidden>Nothing matches.</p>'
+
+/** Hides the rows that do not match the box's words, as you type. */
+export function filterRows(root: ParentNode, rows: string, keep?: { q: string }): void {
+  const box = root.querySelector<HTMLInputElement>('.list-search')
+  if (!box) return
+  if (keep) box.value = keep.q
+  const none = root.querySelector<HTMLElement>('.list-none')
+  const run = () => {
+    const all = [...root.querySelectorAll<HTMLElement>(rows)]
+    let n = 0
+    for (const r of all) { const ok = matches(r.textContent ?? '', box.value); r.hidden = !ok; if (ok) n++ }
+    if (none) none.hidden = n > 0 || !all.length
+  }
+  box.addEventListener('input', () => { if (keep) keep.q = box.value; run() })
+  run()
+}

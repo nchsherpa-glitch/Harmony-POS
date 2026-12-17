@@ -1,7 +1,7 @@
 import type { Api, Membership, Role, StaffSession, Staff } from '../api'
 import { isValidCode, staffPayload } from '../logic'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
-import { skeleton } from '../fx'
+import { skeleton, filterRows, listSearchBox, listSearchNone } from '../fx'
 
 const mount = (html: string) => mountApp(html, 'office')
 
@@ -35,6 +35,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
           </div>
           <button class="secondary" id="add">+ Add staff</button>
         </div>
+        ${staff.length > 1 ? listSearchBox('Search staff') : ''}
         ${staff.length ? `
         <table>
           <thead><tr><th>Name</th><th>Role</th><th>Status</th><th></th></tr></thead>
@@ -46,7 +47,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
               <td style="text-align:right"><button class="link" data-edit="${esc(s.id)}">Edit</button></td>
             </tr>`).join('')}
           </tbody>
-        </table>` : '<p class="hint">No staff yet.</p>'}
+        </table>${listSearchNone()}` : '<p class="hint">No staff yet.</p>'}
         <div class="msg ${notice ? 'ok' : 'hidden'}">${esc(notice)}</div>
       </div>
       ${isOwnerAccount() ? `
@@ -62,6 +63,7 @@ export async function staffScreen(api: Api, m: Membership, who: StaffSession | n
         <button class="primary" type="submit">Add account</button>
         <div class="msg hidden" role="alert"></div>
       </form>` : ''}`)
+    filterRows(root.querySelector('.card')!, 'tbody tr')
     root.querySelector('#add')!.addEventListener('click', () => edit(null))
     root.querySelectorAll<HTMLButtonElement>('[data-edit]').forEach((b) =>
       b.addEventListener('click', () => edit(staff.find((s) => s.id === b.dataset.edit)!)))

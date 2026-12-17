@@ -12,7 +12,7 @@ import { scanButton } from '../scanner'
 import { discountLabel, MAX_DISCOUNTS, toDiscountPayload, toDiscountReqs, type BasketDiscount } from '../discount'
 import { formatKr, parseKr } from '../money'
 import { esc, mount, showMessage } from '../ui'
-import { skeleton } from '../fx'
+import { matches, skeleton } from '../fx'
 import { showPicture } from '../looks'
 import { receiptScreen } from './receipt'
 import { cardPayment } from './card'
@@ -36,6 +36,16 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
   let dine: Dine = 'takeaway'
   let currentCat: string | null = null
   let menuScroll = 0
+  let menuQuery = ''  // the till search: kept while the screen redraws
+  // "/" jumps to the search box (unless you are typing somewhere else).
+  const onSlash = (e: KeyboardEvent) => {
+    const box = document.getElementById('menu-search') as HTMLInputElement | null
+    if (!box) { document.removeEventListener('keydown', onSlash); return }
+    if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+    if ((e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable]') || document.getElementById('modal')) return
+    e.preventDefault(); box.focus(); box.select()
+  }
+  document.addEventListener('keydown', onSlash)
   // The customer screen follows the till: what is being paid, and the calc the till itself last showed.
   const link = tillLink()
   let paying: PayState | null = null
@@ -113,11 +123,16 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
     const now = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
     const stamp = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+    const typing = document.activeElement?.id === 'menu-search'
     const root = mount(`
       <div class="sell">
         <section class="menu-panel">
           <div class="menu-bg" aria-hidden="true"></div>
           <div class="cat-tabs">
+            <div class="menu-search-wrap">
+              <input id="menu-search" type="search" placeholder="Search the menu  ( / )" aria-label="Search the menu" autocomplete="off" />
+              <button type="button" class="ghost" id="menu-search-clear" aria-label="Clear the search" hidden>×</button>
+            </div>
             ${visibleCats.map((c) => `<button class="cat-tab ${c.id === currentCat ? 'on' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`).join('')}
           </div>
           ${visibleCats.length ? '' : '<p class="hint">The menu is empty. A manager can add items in the Back office → Menu.</p>'}
@@ -130,6 +145,7 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
                 </button>`).join('')}
             </div>
           </section>`).join('')}
+          <p class="hint" id="menu-none" hidden>No items match. <button type="button" class="link" id="menu-none-clear">Clear the search</button></p>
         </section>
         <aside class="order-panel sell-basket">
           <div class="who"><b>${esc(who.member_name)}</b> · ${stamp}</div>
@@ -195,6 +211,31 @@ export async function sellScreen(api: Api, m: Membership, who: StaffSession, nav
       root.querySelectorAll<HTMLElement>('[data-cat]').forEach((t) => t.classList.toggle('on', t.dataset.cat === on))
     }
     panel.addEventListener('scroll', () => { menuScroll = panel.scrollTop; lightTab() })
+
+    // Search: narrows every category at once, ignoring capitals and accents.
+    const search = root.querySelector<HTMLInputElement>('#menu-search')!
+    const clearBtn = root.querySelector<HTMLElement>('#menu-search-clear')!
+    const applySearch = () => {
+      let n = 0
+      root.querySelectorAll<HTMLElement>('.menu-sec').forEach((sec) => {
+        let k = 0
+        sec.querySelectorAll<HTMLElement>('.item-btn').forEach((b) => {
+          const ok = matches(b.querySelector('.item-name')?.textContent ?? '', menuQuery)
+          b.hidden = !ok; if (ok) k++
+        })
+        sec.hidden = k === 0; n += k
+      })
+      root.querySelector<HTMLElement>('#menu-none')!.hidden = n > 0 || !visibleCats.length
+      clearBtn.hidden = !menuQuery
+    }
+    const clearSearch = () => { menuQuery = ''; search.value = ''; applySearch(); search.focus() }
+    search.value = menuQuery
+    search.addEventListener('input', () => { menuQuery = search.value; applySearch() })
+    search.addEventListener('keydown', (e) => { if (e.key === 'Escape') clearSearch() })
+    clearBtn.addEventListener('click', clearSearch)
+    root.querySelector('#menu-none-clear')!.addEventListener('click', clearSearch)
+    applySearch()
+    if (typing) { search.focus(); search.setSelectionRange(search.value.length, search.value.length) }
 
     root.querySelector('#orders')?.addEventListener('click', () => {
       if (basket.length && !confirm('Leave this order? The items in the basket will be cleared.')) return

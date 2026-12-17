@@ -1,8 +1,8 @@
 import type { Api, HistoryFilters, HistoryResult, HistoryRow, Membership, Staff, StoreSettings } from '../api'
 import { historyCsv, lastDays, whereFilter } from '../history'
 import { formatKr } from '../money'
-import { busy, esc, mount, showMessage } from '../ui'
-import { skeleton } from '../fx'
+import { busy, esc, hideMessage, mount, showMessage } from '../ui'
+import { skeleton, debounce, latestOnly, STALE } from '../fx'
 import { receiptHtml } from './receipt'
 
 const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Copenhagen' }).format(new Date(Date.now() - 4 * 3600000))
@@ -21,6 +21,8 @@ export async function historyScreen(api: Api, m: Membership) {
     box.innerHTML = '<div class="card narrow"><div class="msg error"></div></div>'
     return showMessage(box.querySelector('.msg'), (e as Error).message)
   }
+  // Only the newest search counts; an error comes back as a value so an old one cannot show up late.
+  const searchHistory = latestOnly(() => api.orderHistory(m.store_id, from, to, filters, 0).catch((e: Error) => e))
   const range = lastDays(today(), 7)
   let from = range.from, to = range.to, filters: HistoryFilters = {}
   let result: HistoryResult | null = null, rows: HistoryRow[] = [], page = 0
@@ -57,7 +59,8 @@ export async function historyScreen(api: Api, m: Membership) {
           <label>Paid by ${sel('h-method', [['', 'Any payment'], ['cash', 'Cash'], ['card', 'Card'], ['giftcard', 'Gift card'], ['online', 'Online']], filters.method)}</label>
           <label>Where ${sel('h-dine', [['', 'Eat in and takeaway'], ['eat_in', 'Eat in'], ['takeaway', 'Takeaway'], ['online', 'Online orders']], filters.channel === 'online' ? 'online' : filters.dine)}</label>
           <label>Show ${sel('h-kind', [['', 'Sales and refunds'], ['sale', 'Sales'], ['refund', 'Refunds']], filters.kind)}</label>
-          <label>Order no. <input id="h-order" inputmode="numeric" value="${filters.order_no ?? ''}" placeholder="e.g. 12" /></label>
+          <label>Order no. <span class="search-field"><input id="h-order" inputmode="numeric" value="${filters.order_no ?? ''}" placeholder="e.g. 12" autocomplete="off" />
+            <span class="search-busy" hidden aria-label="Searching"></span></span></label>
           <div class="h-buttons"><button class="primary" type="button" id="h-show">Show</button>
             <button class="secondary" type="button" id="h-download">Download</button></div>
         </div>
@@ -70,7 +73,10 @@ export async function historyScreen(api: Api, m: Membership) {
       readForm(); page = 0
       const res = box.querySelector('#h-result')!, before = res.innerHTML
       res.innerHTML = skeleton('table', 4)  // shapes while the orders come
-      try { result = await api.orderHistory(m.store_id, from, to, filters, 0); rows = result.rows } catch (e) { res.innerHTML = before; throw e }
+      const r = await searchHistory()
+      if (r === STALE) return
+      if (r instanceof Error) { res.innerHTML = before; throw r }
+      result = r; rows = r.rows
       draw()
     }))
     const dl = box.querySelector<HTMLButtonElement>('#h-download')!
@@ -82,11 +88,37 @@ export async function historyScreen(api: Api, m: Membership) {
       document.body.append(a); a.click(); a.remove()
       setTimeout(() => URL.revokeObjectURL(url), 10000)
     }))
+    // The order number searches as you type: a short pause, then only the newest answer is shown.
+    const orderBox = box.querySelector<HTMLInputElement>('#h-order')!
+    const spinner = box.querySelector<HTMLElement>('.search-busy')!
+    const typed = debounce(async () => {
+      try { readForm() } catch (e) { spinner.hidden = true; return showMessage(msg, (e as Error).message) }
+      hideMessage(msg); page = 0
+      const r = await searchHistory()
+      if (r === STALE) return
+      spinner.hidden = true
+      if (r instanceof Error) return showMessage(msg, r.message)
+      result = r; rows = r.rows
+      drawResult()
+    }, 300)
+    orderBox.addEventListener('input', () => { spinner.hidden = false; typed() })
+    orderBox.addEventListener('keydown', (e) => { if (e.key === 'Enter') show.click() })
+    bindResult()
+  }
+
+  /** Puts new results on screen without touching the filters (so typing is not interrupted). */
+  function drawResult() {
+    box.querySelector('#h-result')!.innerHTML = result ? resultHtml(result) : ''
+    bindResult()
+  }
+
+  function bindResult() {
+    const msg = box.querySelector('#history > .msg')
     const more = box.querySelector<HTMLButtonElement>('#h-more')
     more?.addEventListener('click', () => busy(more, msg, async () => {
       const next = await api.orderHistory(m.store_id, from, to, filters, page + 1)
       page += 1; rows = rows.concat(next.rows.filter((r) => !rows.some((x) => x.id === r.id))); result = { ...next, rows }
-      draw()
+      drawResult()
     }))
     box.querySelectorAll<HTMLTableRowElement>('#h-rows tr[data-id]').forEach((tr) => tr.addEventListener('click', () => detail(tr.dataset.id!)))
   }

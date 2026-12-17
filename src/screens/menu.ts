@@ -2,7 +2,7 @@ import { COLOURS } from '../tileColour'
 import type { Api, Category, ExtraDraft, ExtrasGroup, ItemDraft, Membership, Menu, MenuItem } from '../api'
 import { formatKr, krInput, parseKr } from '../money'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
-import { instant } from '../fx'
+import { filterRows, instant, listSearchBox, listSearchNone } from '../fx'
 import { type Ingredient, type RecipeLine, costLine } from '../cost'
 import { recipeEditor } from './ingredients'
 
@@ -15,6 +15,8 @@ export async function menuScreen(api: Api, m: Membership) {
   let ings: Ingredient[] = []
   let recipes: { items: Record<string, RecipeLine[]>; modifiers: Record<string, RecipeLine[]> } = { items: {}, modifiers: {} }
   let rate = 25
+
+  const itemSearch = { q: '' }  // the words in the item search survive redraws
 
   async function reload(notice = '') {
     try {
@@ -59,6 +61,7 @@ export async function menuScreen(api: Api, m: Membership) {
               <button class="secondary small" id="add-meal">+ Meal deal</button>
             </div>
           </div>
+          ${items.length > 1 ? listSearchBox('Search this category') : ''}
           ${items.length ? `<table>
             <thead><tr><th>Name</th><th>Price</th><th>Extras</th><th>Status</th><th></th></tr></thead>
             <tbody>${items.map((i) => `<tr>
@@ -68,7 +71,7 @@ export async function menuScreen(api: Api, m: Membership) {
               <td><button class="badge-btn ${i.active ? 'on' : 'off'}" data-toggle="${esc(i.id)}"
                     title="Tap to switch">${i.active ? 'Available' : 'Sold out'}</button></td>
               <td style="text-align:right"><button class="link" data-edit-item="${esc(i.id)}">Edit</button></td>
-            </tr>`).join('')}</tbody></table>` : '<p class="hint">No items in this category yet.</p>'}
+            </tr>`).join('')}</tbody></table>${listSearchNone()}` : '<p class="hint">No items in this category yet.</p>'}
           ` : '<p class="hint">Add a category first.</p>'}
         </div>
       </div>
@@ -102,6 +105,7 @@ export async function menuScreen(api: Api, m: Membership) {
     root.querySelector('#add-group')!.addEventListener('click', () => groupForm(null))
     root.querySelectorAll<HTMLButtonElement>('[data-edit-group]').forEach((b) =>
       b.addEventListener('click', () => groupForm(byId(menu.groups, b.dataset.editGroup!)!)))
+    filterRows(root, 'tbody tr:has([data-toggle])', itemSearch)
     root.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((b) =>
       b.addEventListener('click', async () => {
         const it = byId(menu.items, b.dataset.toggle!)!
