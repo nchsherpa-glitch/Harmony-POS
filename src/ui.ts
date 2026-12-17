@@ -6,6 +6,8 @@ export function esc(s: unknown): string {
 export function mount(html: string, target = 'app'): HTMLElement {
   const app = document.getElementById(target) ?? document.getElementById('app')!
   app.innerHTML = html
+  // Each new screen fades in (switched off by the stylesheet when the Mac asks for less motion).
+  app.classList.remove('fade-in'); void app.offsetWidth; app.classList.add('fade-in')
   return app
 }
 
