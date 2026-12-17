@@ -28,7 +28,7 @@
 3. **Blurry preview:** a picture first shows as a tiny blurred version (stored with the setting, so it is there at once), then fades to the sharp picture when loaded.
 4. **Cheating bar:** a thin moving bar that eases toward ~90 % while waiting and jumps to 100 % when done. Used for picture uploads, waiting for the card reader, closing the day (Z report), and any page load over ~0.4 s.
 5. **Early upload:** choosing a picture starts the upload at once (shrunk on the Mac first); Save is ready by the time the owner has looked at the preview. A picture chosen but not saved is deleted again.
-6. **Busy search:** search as you type. Till: a search box above the menu buttons filters items from every category instantly. Back office Menu, Ingredients and Staff: same instant filter. Order history: order number / item search runs as you type (short pause first), with a small spinner in the box while it searches.
+6. **Busy search:** search as you type. Till: a search box above the menu buttons filters items from every category instantly. Back office Menu, Ingredients and Staff: same instant filter. Order history: the order-number search runs as you type (short pause first), with a small spinner in the box while it searches.
 
 ## Own pictures
 - **Settings → Look** (owner only): "Lock screen picture" and "Menu background", each with Choose picture / Remove, a preview, and the upload bar.
