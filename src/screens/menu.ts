@@ -2,6 +2,7 @@ import { COLOURS } from '../tileColour'
 import type { Api, Category, ExtraDraft, ExtrasGroup, ItemDraft, Membership, Menu, MenuItem } from '../api'
 import { formatKr, krInput, parseKr } from '../money'
 import { busy, esc, mount as mountApp, showMessage } from '../ui'
+import { instant } from '../fx'
 import { type Ingredient, type RecipeLine, costLine } from '../cost'
 import { recipeEditor } from './ingredients'
 
@@ -104,14 +105,17 @@ export async function menuScreen(api: Api, m: Membership) {
     root.querySelectorAll<HTMLButtonElement>('[data-toggle]').forEach((b) =>
       b.addEventListener('click', async () => {
         const it = byId(menu.items, b.dataset.toggle!)!
-        b.disabled = true
-        try {
-          await api.setItemActive(m.store_id, it.id, !it.active)
-          await reload(`${it.name} is now ${it.active ? 'sold out' : 'available'}.`)
-        } catch (e) {
-          b.disabled = false
-          showMessage(root.querySelector('.msg'), (e as Error).message)
+        // The badge flips at once; if the server says no, it flips back and says why.
+        const paint = (on: boolean) => {
+          b.classList.toggle('on', on); b.classList.toggle('off', !on)
+          b.textContent = on ? 'Available' : 'Sold out'
         }
+        const to = !it.active
+        b.disabled = true
+        const ok = await instant(() => paint(to), () => paint(!to),
+          () => api.setItemActive(m.store_id, it.id, to).then(() => true),
+          (msg) => { b.disabled = false; showMessage(root.querySelector('.msg'), msg) })
+        if (ok) await reload(`${it.name} is now ${to ? 'available' : 'sold out'}.`)
       }))
   }
 
